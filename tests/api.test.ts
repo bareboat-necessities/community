@@ -103,6 +103,34 @@ describe('gql error handling (via getCategories)', () => {
 		expect(mockAuth.signOut).toHaveBeenCalled();
 	});
 
+	it('does not sign out or clear the newer overview when an old token gets a late 401', async () => {
+		let respond!: (response: { ok: boolean; status: number }) => void;
+		fetchMock.mockReturnValueOnce(new Promise((resolve) => { respond = resolve; }));
+		const obsolete = api.getOverview();
+		const expired = expect(obsolete).rejects.toThrow(/no longer valid/);
+		mockAuth.token = 'new-account';
+		fetchMock.mockResolvedValue(gqlOk(categoriesData([cat('a')], 'READ')));
+		const current = api.getOverview();
+
+		respond({ ok: false, status: 401 });
+		await expired;
+		await expect(current).resolves.toMatchObject({ viewerPermission: 'READ' });
+		expect(mockAuth.signOut).not.toHaveBeenCalled();
+		expect(api.getOverview()).toBe(current);
+	});
+
+	it('ignores a successful response from a previous token', async () => {
+		fetchMock.mockResolvedValue({
+			ok: true,
+			status: 200,
+			json: async () => {
+				mockAuth.token = 'new-account';
+				return { data: categoriesData([cat('a')], 'WRITE') };
+			}
+		});
+		await expect(api.getOverview()).rejects.toThrow(/sign-in changed/);
+	});
+
 	it('rejects on other HTTP errors', async () => {
 		fetchMock.mockResolvedValue({ ok: false, status: 502 });
 		await expect(api.getCategories()).rejects.toThrow(/502/);

@@ -39,8 +39,8 @@
 		if (!canSearch || !term) return;
 
 		let active = true;
-		const pending = archived
-			? searchArchivedDiscussions(term, untrack(() => ui.home?.nodes))
+		const pending = forumConfig.archive.enabled
+			? searchArchivedDiscussions(term, untrack(() => ui.bootedFromArchive ? ui.home?.nodes : undefined))
 			: searchDiscussions(term);
 		pending.then(
 			(data) => {

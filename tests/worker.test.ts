@@ -1,10 +1,16 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import worker, { parseAllowedOrigins } from '../oauth-proxy/worker.js';
+import worker from '../oauth-proxy/worker.js';
 
+const origin = 'https://bareboat-necessities.github.io';
 const env = {
-	ALLOWED_ORIGINS: 'https://user.github.io, http://localhost:5173/',
+	GITHUB_REDIRECT_URI: `${origin}/community/auth/callback`,
 	GITHUB_CLIENT_ID: 'cid',
 	GITHUB_CLIENT_SECRET: 'secret'
+};
+const payload = {
+	code: 'abc',
+	code_verifier: 'V'.repeat(43),
+	redirect_uri: env.GITHUB_REDIRECT_URI
 };
 
 const req = (opts: { method?: string; origin?: string | null; body?: unknown } = {}) =>
@@ -16,7 +22,7 @@ const req = (opts: { method?: string; origin?: string | null; body?: unknown } =
 				? undefined
 				: typeof opts.body === 'string'
 					? opts.body
-					: JSON.stringify(opts.body ?? { code: 'abc' })
+					: JSON.stringify(opts.body ?? payload)
 	});
 
 let fetchMock: Mock;
@@ -25,77 +31,81 @@ beforeEach(() => {
 	vi.stubGlobal('fetch', fetchMock);
 });
 
-describe('parseAllowedOrigins', () => {
-	it('splits, trims, and strips trailing slashes', () => {
-		expect(parseAllowedOrigins('https://a.io, http://b:1/ ,')).toEqual([
-			'https://a.io',
-			'http://b:1'
-		]);
+describe('GitHub App token exchange', () => {
+	it('answers preflight for the registered callback origin only', async () => {
+		const res = await worker.fetch(req({ method: 'OPTIONS', origin }), env);
+		expect(res.status).toBe(204);
+		expect(res.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+		expect(res.headers.get('Access-Control-Allow-Headers')).toBe('Content-Type');
+
+		const unknown = await worker.fetch(req({ method: 'OPTIONS', origin: 'https://evil.example' }), env);
+		expect(unknown.status).toBe(403);
+		expect(unknown.headers.get('Access-Control-Allow-Origin')).toBeNull();
 	});
 
-	it('handles missing config', () => {
-		expect(parseAllowedOrigins(undefined)).toEqual([]);
-	});
-});
-
-describe('worker fetch', () => {
-	it('answers preflight with the caller origin when allowed', async () => {
-		const res = await worker.fetch(req({ method: 'OPTIONS', origin: 'http://localhost:5173' }), env);
-		expect(res.status).toBe(200);
-		expect(res.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:5173');
-	});
-
-	it('omits the CORS allow header for unknown origins', async () => {
-		const res = await worker.fetch(req({ method: 'OPTIONS', origin: 'https://evil.example' }), env);
-		expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
-	});
-
-	it('rejects non-POST methods', async () => {
-		const res = await worker.fetch(req({ method: 'GET', origin: 'https://user.github.io' }), env);
-		expect(res.status).toBe(405);
-	});
-
-	it('rejects disallowed or missing origins', async () => {
-		expect((await worker.fetch(req({ origin: 'https://evil.example' }), env)).status).toBe(403);
+	it('rejects calls from missing/other origins or with a non-POST method', async () => {
 		expect((await worker.fetch(req({}), env)).status).toBe(403);
+		expect((await worker.fetch(req({ origin: `${origin}.evil.example` }), env)).status).toBe(403);
+		expect((await worker.fetch(req({ method: 'GET', origin }), env)).status).toBe(405);
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it('rejects malformed JSON and missing codes', async () => {
-		const origin = 'https://user.github.io';
-		expect((await worker.fetch(req({ origin, body: 'not json' }), env)).status).toBe(400);
-		expect((await worker.fetch(req({ origin, body: {} }), env)).status).toBe(400);
-		expect((await worker.fetch(req({ origin, body: { code: 42 } }), env)).status).toBe(400);
+	it('fails closed if required runtime settings are unavailable', async () => {
+		for (const setting of ['GITHUB_REDIRECT_URI', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET']) {
+			expect((await worker.fetch(req({ origin }), { ...env, [setting]: '' })).status).toBe(503);
+		}
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it('exchanges the code and returns only the access token', async () => {
+	it.each([
+		'not json',
+		'null',
+		{},
+		{ ...payload, code: 42 },
+		{ ...payload, code: '' },
+		{ ...payload, code: 'C'.repeat(513) },
+		{ ...payload, code_verifier: null },
+		{ ...payload, code_verifier: 'too-short' },
+		{ ...payload, code_verifier: '!'.repeat(43) },
+		{ ...payload, redirect_uri: `${env.GITHUB_REDIRECT_URI}/different` }
+	])('does not exchange invalid inputs', async (body) => {
+		expect((await worker.fetch(req({ origin, body }), env)).status).toBe(400);
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('forwards the PKCE verifier and exact callback and returns only the access token', async () => {
 		fetchMock.mockResolvedValue({
 			ok: true,
-			json: async () => ({ access_token: 'tok', scope: 'public_repo', extra: 'x' })
+			json: async () => ({ access_token: 'ghu_token', refresh_token: 'not-for-the-browser' })
 		});
-		const res = await worker.fetch(req({ origin: 'https://user.github.io' }), env);
+		const res = await worker.fetch(req({ origin }), env);
 		expect(res.status).toBe(200);
-		expect(await res.json()).toEqual({ access_token: 'tok' });
-		expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://user.github.io');
-		const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-		expect(body).toEqual({ client_id: 'cid', client_secret: 'secret', code: 'abc' });
+		expect(await res.json()).toEqual({ access_token: 'ghu_token' });
+		expect(res.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+		expect(res.headers.get('Cache-Control')).toBe('no-store');
+		const [url, options] = fetchMock.mock.calls[0];
+		expect(url).toBe('https://github.com/login/oauth/access_token');
+		expect(options.redirect).toBe('error');
+		expect(Object.fromEntries(options.body)).toEqual({
+			...payload, client_id: 'cid', client_secret: 'secret'
+		});
 	});
 
-	it('maps GitHub transport failures to 502', async () => {
-		fetchMock.mockResolvedValue({ ok: false });
-		const res = await worker.fetch(req({ origin: 'https://user.github.io' }), env);
-		expect(res.status).toBe(502);
+	it('reports transport, HTTP, and upstream parsing errors without exposing details', async () => {
+		fetchMock.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ ok: false })
+			.mockResolvedValueOnce({ ok: true, json: async () => { throw new Error('bad payload'); } });
+		for (let attempt = 0; attempt < 3; attempt++) {
+			const res = await worker.fetch(req({ origin }), env);
+			expect(res.status).toBe(502);
+			expect(await res.json()).toEqual({ error: 'github_unreachable' });
+		}
 	});
 
-	it('surfaces GitHub exchange errors as 400', async () => {
-		fetchMock.mockResolvedValue({ ok: true, json: async () => ({ error: 'bad_verification_code' }) });
-		const res = await worker.fetch(req({ origin: 'https://user.github.io' }), env);
-		expect(res.status).toBe(400);
-		expect(await res.json()).toEqual({ error: 'bad_verification_code' });
-	});
-
-	it('falls back to a generic error label', async () => {
-		fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
-		const res = await worker.fetch(req({ origin: 'https://user.github.io' }), env);
-		expect(await res.json()).toEqual({ error: 'exchange_failed' });
-	});
+	it.each([null, { error: 'bad_verification_code' }, { access_token: '' }])
+		('does not return data from a rejected code exchange', async (data) => {
+			fetchMock.mockResolvedValue({ ok: true, json: async () => data });
+			const res = await worker.fetch(req({ origin }), env);
+			expect(res.status).toBe(400);
+			expect(await res.json()).toEqual({ error: 'exchange_failed' });
+		});
 });

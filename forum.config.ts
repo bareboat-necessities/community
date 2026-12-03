@@ -14,7 +14,13 @@ export default defineForumConfig({
 		{ label: 'Projects', href: 'https://bareboat-necessities.github.io/' },
 		{ label: 'BBN Marine Linux', href: 'https://bareboat-necessities.github.io/my-bareboat/bareboat-os.html' }
 	],
-	auth: { allowToken: false },
+	auth: {
+		allowToken: false,
+		oauth: {
+			clientId: import.meta.env.VITE_GITHUB_APP_CLIENT_ID ?? '',
+			proxyUrl: import.meta.env.VITE_GITHUB_OAUTH_PROXY_URL ?? ''
+		}
+	},
 	content: {
 		pageSize: 20,
 		sort: 'UPDATED_AT',

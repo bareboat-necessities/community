@@ -15,6 +15,7 @@ import { fetchLedger } from './rep/ledger';
 /** Small cross-component UI state */
 export const ui = $state({
 	signInOpen: false,
+	signInReturnTo: null as string | null,
 	categories: [] as Category[],
 	categoriesLoaded: false,
 	archivedAt: null as string | null,
@@ -57,9 +58,13 @@ function visibleSlug(slug: string): boolean {
  * snapshot instead — same shapes, no auth, read-only.
  */
 export async function loadOverview() {
-	if (archiveMode()) {
-		ui.archiveError = false;
+	const readOnly = archiveMode();
+	const account = auth.viewer?.login;
+	const isCurrent = () => readOnly === archiveMode() && account === auth.viewer?.login;
+	ui.archiveError = false;
+	if (readOnly) {
 		const [meta, index] = await Promise.all([fetchArchiveMeta(), fetchArchiveIndex()]);
+		if (!isCurrent()) return;
 		if (!meta || !index) {
 			ui.archiveError = true;
 			return;
@@ -79,14 +84,32 @@ export async function loadOverview() {
 		return;
 	}
 	const revalidate = ui.categoriesLoaded && !ui.bootedFromArchive;
-	await swr('overview', () => getOverview({ fresh: revalidate }), (data) => {
-		ui.categories = data.categories;
-		ui.viewerPermission = data.viewerPermission;
-		ui.home = data.discussions;
-		ui.pinned = data.pinned;
-		ui.categoriesLoaded = true;
-		ui.bootedFromArchive = false;
-	});
+	const archive = forumConfig.archive.enabled ? await fetchArchiveIndex() : null;
+	if (!isCurrent()) return;
+	try {
+		await swr('overview', () => getOverview({ fresh: revalidate }), (data) => {
+			if (!isCurrent()) return;
+			ui.categories = data.categories;
+			ui.viewerPermission = data.viewerPermission;
+			ui.archivedAt = archive?.archivedAt ?? null;
+			if (archive) {
+				const recent = data.discussions.nodes;
+				const included = new Set(recent.map((post) => post.id));
+				const nodes = [
+					...recent,
+					...archive.discussions.filter((post) => !included.has(post.id) && visibleSlug(post.category.slug))
+				];
+				ui.home = { ...data.discussions, totalCount: Math.max(data.discussions.totalCount, nodes.length), nodes };
+			} else {
+				ui.home = data.discussions;
+			}
+			ui.pinned = data.pinned;
+			ui.categoriesLoaded = true;
+			ui.bootedFromArchive = false;
+		});
+	} catch {
+		if (isCurrent()) ui.archiveError = true;
+	}
 }
 
 export function isAdmin(login: string | undefined | null): boolean {

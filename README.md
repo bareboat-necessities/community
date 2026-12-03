@@ -2,7 +2,7 @@
 
 [Open the forum](https://bareboat-necessities.github.io/community/)
 
-The forum uses [Discussion Kit](https://github.com/NotReeceHarris/discussion-kit) to browse and search the existing [Bareboat Necessities GitHub Discussions](https://github.com/orgs/bareboat-necessities/discussions). Visitors can read the discussions without an account. Starting a discussion, replying, and reacting take place on GitHub.
+The forum uses [Discussion Kit](https://github.com/NotReeceHarris/discussion-kit) to browse and search the existing [Bareboat Necessities GitHub Discussions](https://github.com/orgs/bareboat-necessities/discussions). Visitors can read the discussions without an account. With [GitHub App sign-in](oauth-proxy/README.md) configured, they can start discussions and post replies directly in the forum.
 
 ## How updates reach the site
 

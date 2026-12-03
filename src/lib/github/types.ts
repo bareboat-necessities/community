@@ -83,6 +83,8 @@ export interface Discussion {
 	lastEditedAt: string | null;
 	upvoteCount: number;
 	viewerHasUpvoted: boolean;
+	viewerCanUpdate?: boolean;
+	viewerCanDelete?: boolean;
 	locked: boolean;
 	author: Actor | null;
 	category: Category;

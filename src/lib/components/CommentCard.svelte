@@ -34,7 +34,11 @@
 	);
 
 	function startReply() {
+		if (locked) return;
 		if (!auth.signedIn) {
+			const returnTo = new URL(location.href);
+			returnTo.hash = comment.id;
+			ui.signInReturnTo = returnTo.href;
 			ui.signInOpen = true;
 			return;
 		}
@@ -43,14 +47,17 @@
 
 	async function submitReply(e: SubmitEvent) {
 		e.preventDefault();
-		if (!replyBody.trim()) return;
+		if (busy || locked || !auth.signedIn || !replyBody.trim()) return;
+		const token = auth.token;
+		const publishReply = onposted;
 		busy = true;
 		error = null;
 		try {
 			const reply = await addComment(discussionId, replyBody, comment.id);
+			if (auth.token !== token) return;
 			replyBody = '';
 			replying = false;
-			onposted(reply);
+			publishReply(reply);
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Failed to post reply.';
 		} finally {
@@ -111,14 +118,14 @@
 		{#if forumConfig.features.reactions}
 			<ReactionBar subjectId={comment.id} groups={comment.reactionGroups} readOnly={!!githubThreadUrl} />
 		{/if}
-		{#if !locked && githubCommentUrl}
+		{#if !locked && githubCommentUrl && !auth.canSignIn}
 			<a
 				href={githubCommentUrl}
 				class="ml-auto text-sm font-medium text-fd-link hover:underline"
 			>
 				Reply on GitHub
 			</a>
-		{:else if !locked}
+		{:else if !locked && (auth.signedIn || auth.canSignIn)}
 			<button
 				type="button"
 				onclick={startReply}
@@ -155,12 +162,13 @@
 
 			{#if replying}
 				<form onsubmit={submitReply} class="pt-1">
-					<MarkdownEditor bind:value={replyBody} rows={3} placeholder="Write a reply…" />
-					{#if error}<p class="mt-2 text-sm text-red-500">{error}</p>{/if}
+					<MarkdownEditor bind:value={replyBody} label="Reply" rows={3} placeholder="Write a reply…" />
+					{#if error}<p role="alert" class="mt-2 text-sm text-red-500">{error}</p>{/if}
 					<div class="mt-2 flex justify-end gap-2">
 						<button
 							type="button"
 							onclick={() => (replying = false)}
+							disabled={busy}
 							class="rounded-lg px-3 py-1.5 text-sm text-fd-muted-foreground hover:bg-fd-accent"
 						>
 							Cancel

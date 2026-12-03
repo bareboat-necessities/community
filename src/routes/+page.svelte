@@ -5,6 +5,7 @@
 	import PinnedList from '$lib/components/PinnedList.svelte';
 	import Sidebar from '$lib/components/Sidebar.svelte';
 	import { forumConfig, githubForumUrl, githubNewDiscussionUrl } from '$lib/config';
+	import { auth } from '$lib/github/auth.svelte';
 	import { loadOverview, ui } from '$lib/ui.svelte';
 
 	let visible = $state(forumConfig.content.pageSize);
@@ -21,11 +22,11 @@
 		<h1 class="text-[clamp(2.3rem,5vw,4rem)] leading-[1.04] font-semibold tracking-[-0.055em] text-balance">Community discussions</h1>
 		<p class="mt-4 max-w-md text-base leading-relaxed text-slate-100 sm:text-lg">{forumConfig.site.description}</p>
 		<a
-			href={githubNewDiscussionUrl()}
+			href={auth.canSignIn ? resolve('/new') : githubNewDiscussionUrl()}
 			class="mt-6 inline-flex items-center gap-2 rounded-lg bg-[#b3eee1] px-4 py-2.5 text-sm font-semibold text-[#14352f] hover:bg-[#d1faee] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-white"
 		>
 			<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-			New discussion on GitHub
+			{auth.canSignIn ? 'New discussion' : 'New discussion on GitHub'}
 		</a>
 	</div>
 </section>

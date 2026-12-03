@@ -156,6 +156,17 @@ describe('swr', () => {
 		expect(apply.mock.calls).toEqual([['fresh', { fromCache: false }]]);
 	});
 
+	it('does not store or apply a response after switching accounts', async () => {
+		cache.setCacheScope('alice');
+		const apply = vi.fn();
+		await cache.swr('k', async () => {
+			cache.setCacheScope('bob');
+			return 'alice data';
+		}, apply);
+		expect(apply).not.toHaveBeenCalled();
+		expect(cache.readCache('k')).toBeNull();
+	});
+
 	it('keeps stale data when revalidation fails', async () => {
 		cache.writeCache('k', 'stale');
 		const apply = vi.fn();

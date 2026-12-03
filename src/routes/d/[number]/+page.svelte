@@ -21,9 +21,9 @@
 		updateDiscussion
 	} from '$lib/github/api';
 	import { auth } from '$lib/github/auth.svelte';
-	import type { Comment, Discussion, Reply } from '$lib/github/types';
+	import type { Discussion, Reply } from '$lib/github/types';
 	import { fetchArchivedDiscussion } from '$lib/archive/client';
-	import { archiveMode, isMaintainer, ui } from '$lib/ui.svelte';
+	import { archiveMode, ui } from '$lib/ui.svelte';
 	import { formatDate, timeAgo } from '$lib/utils';
 
 	let discussion = $state<Discussion | null>(null);
@@ -34,6 +34,7 @@
 	let posting = $state(false);
 	let postError = $state<string | null>(null);
 	let upvoteBusy = $state(false);
+	let viewRevision = 0;
 
 	const number = $derived.by(() => {
 		const param = page.params.number ?? '';
@@ -43,13 +44,6 @@
 	const article = $derived(discussion ? isArticle(discussion.body) : false);
 	const githubThreadUrl = $derived(number === null ? githubForumUrl : `${githubForumUrl}/${number}`);
 
-	// GitHub only allows the author and users with repo write access to edit
-	// or delete a discussion — mirror that in the UI
-	const canModerate = $derived(
-		!!discussion &&
-			!!auth.viewer &&
-			(auth.viewer.login === discussion.author?.login || isMaintainer())
-	);
 	const reportUrl = $derived(
 		`https://github.com/contact/report-content?content_url=${encodeURIComponent(githubThreadUrl)}`
 	);
@@ -122,12 +116,14 @@
 	});
 
 	async function load(requestedNumber: number, readOnly: boolean, isCurrent: () => boolean) {
+		viewRevision += 1;
 		loading = true;
 		error = null;
 		discussion = null;
 		editing = false;
 		commentBody = '';
 		postError = null;
+		posting = false;
 		function display(fresh: Discussion) {
 			if (!isCurrent()) return;
 			discussion = fresh;
@@ -164,32 +160,51 @@
 
 	async function submitComment(e: SubmitEvent) {
 		e.preventDefault();
-		if (!discussion || !commentBody.trim()) return;
+		if (!auth.signedIn || !discussion || discussion.locked || posting || !commentBody.trim()) return;
+		const token = auth.token;
+		const revision = viewRevision;
 		posting = true;
 		postError = null;
 		try {
 			// the mutation returns the created comment — insert it directly
 			// instead of refetching the whole thread
 			const created = await addComment(discussion.id, commentBody);
-			discussion.comments.nodes.push({
-				...created,
-				isAnswer: false,
-				replies: { totalCount: 0, nodes: [] }
-			});
-			discussion.comments.totalCount += 1;
+			if (viewRevision !== revision || auth.token !== token || !discussion) return;
+			if (!discussion.comments.nodes.some((comment) => comment.id === created.id)) {
+				discussion.comments.nodes.push({
+					...created,
+					isAnswer: false,
+					replies: { totalCount: 0, nodes: [] }
+				});
+				discussion.comments.totalCount += 1;
+			}
 			commentBody = '';
 			persist();
 		} catch (err) {
-			postError = err instanceof Error ? err.message : 'Failed to post comment.';
+			if (viewRevision === revision && auth.token === token) {
+				postError = err instanceof Error ? err.message : 'Failed to post comment.';
+			}
 		} finally {
-			posting = false;
+			if (viewRevision === revision) posting = false;
 		}
 	}
 
-	function onReplyPosted(comment: Comment, reply: Reply) {
-		comment.replies.nodes.push(reply);
-		comment.replies.totalCount += 1;
-		persist();
+	function replyHandler(discussionId: string, commentId: string) {
+		return (reply: Reply) => {
+			if (discussion?.id !== discussionId) return;
+			const parent = discussion.comments.nodes.find((comment) => comment.id === commentId);
+			if (!parent || parent.replies.nodes.some((node) => node.id === reply.id)) return;
+			parent.replies.nodes.push(reply);
+			parent.replies.totalCount += 1;
+			persist();
+		};
+	}
+
+	function signInToComment() {
+		const returnTo = new URL(location.href);
+		returnTo.hash = 'comments';
+		ui.signInReturnTo = returnTo.href;
+		ui.signInOpen = true;
 	}
 
 	async function upvote() {
@@ -297,7 +312,7 @@
 			{/if}
 
 			<span class="ml-auto inline-flex items-center gap-1 text-xs">
-				{#if canModerate && !editing}
+				{#if discussion.viewerCanUpdate && !editing}
 					<button
 						type="button"
 						onclick={startEdit}
@@ -305,6 +320,8 @@
 					>
 						Edit
 					</button>
+				{/if}
+				{#if discussion.viewerCanDelete && !editing}
 					<button
 						type="button"
 						onclick={removeDiscussion}
@@ -404,7 +421,7 @@
 			{/if}
 		</div>
 
-		<section class="mt-8">
+		<section id="comments" class="mt-8 scroll-mt-24">
 			<h2 class="mb-4 text-lg font-semibold">
 				{discussion.comments.totalCount}
 				{discussion.comments.totalCount === 1 ? 'comment' : 'comments'}
@@ -417,7 +434,7 @@
 						discussionId={discussion.id}
 						locked={discussion.locked}
 						githubThreadUrl={archiveMode() ? githubThreadUrl : undefined}
-						onposted={(reply) => onReplyPosted(comment, reply)}
+						onposted={replyHandler(discussion.id, comment.id)}
 					/>
 				{/each}
 			</div>
@@ -427,7 +444,7 @@
 					This discussion is locked.
 					<a href={githubThreadUrl} class="ml-1 font-medium text-fd-link hover:underline">Open on GitHub</a>
 				</p>
-			{:else if archiveMode()}
+			{:else if !auth.signedIn && !auth.canSignIn}
 				<div class="mt-6 rounded-xl border border-fd-border bg-fd-muted/50 p-4 text-center">
 					<a href={githubThreadUrl} class="text-sm font-medium text-fd-link hover:underline">
 						Reply on GitHub
@@ -435,21 +452,19 @@
 				</div>
 			{:else if !auth.signedIn}
 				<div class="mt-6 rounded-xl border border-fd-border bg-fd-muted/50 p-4 text-center text-sm text-fd-muted-foreground">
-					You're viewing a read-only snapshot.
 					<button
 						type="button"
-						onclick={() => (ui.signInOpen = true)}
+						onclick={signInToComment}
 						class="font-medium text-fd-link hover:underline"
 					>
-						Sign in
+						Sign in to comment
 					</button>
-					to join the discussion.
 				</div>
 			{:else}
 				<form onsubmit={submitComment} class="mt-6">
 					<h3 class="mb-2 text-sm font-medium">Add a comment</h3>
-					<MarkdownEditor bind:value={commentBody} />
-					{#if postError}<p class="mt-2 text-sm text-red-500">{postError}</p>{/if}
+					<MarkdownEditor bind:value={commentBody} label="Comment" />
+					{#if postError}<p role="alert" class="mt-2 text-sm text-red-500">{postError}</p>{/if}
 					<div class="mt-3 flex justify-end">
 						<button
 							type="submit"
