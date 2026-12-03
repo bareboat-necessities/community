@@ -64,6 +64,7 @@ export interface Reply {
 	author: Actor | null;
 	reactionGroups: ReactionGroup[];
 	isAnswer?: boolean;
+	isMinimized?: boolean;
 }
 
 export interface Comment extends Reply {

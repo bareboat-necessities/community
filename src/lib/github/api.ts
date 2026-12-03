@@ -1,6 +1,7 @@
 import { invalidateCache } from '$lib/cache';
 import { forumConfig } from '$lib/config';
 import { auth } from './auth.svelte';
+import { mentionsUser } from './mentions';
 import type {
 	Category,
 	Discussion,
@@ -191,53 +192,94 @@ async function getRepoId(): Promise<string> {
 	return repoId!;
 }
 
-/** Discussion numbers where the signed-in user commented or replied. */
-export async function getParticipatedDiscussionNumbers(login: string): Promise<number[]> {
+type ActivityPost = { number: number; author: { login: string } | null; bodyHTML: string };
+type ActivityComment = Omit<ActivityPost, 'number'> & {
+	isMinimized: boolean;
+	discussion: { number: number; repository: { nameWithOwner: string } };
+};
+type ActivityPage<Node> = { pageInfo: PageInfo; nodes: Array<Node | null> };
+
+function nextActivityCursor(pageInfo: PageInfo, cursors: Set<string>): string | undefined {
+	if (!pageInfo.hasNextPage) return undefined;
+	if (!pageInfo.endCursor || cursors.has(pageInfo.endCursor)) {
+		throw new GitHubError('GitHub returned an invalid discussion activity cursor.');
+	}
+	cursors.add(pageInfo.endCursor);
+	return pageInfo.endCursor;
+}
+
+/** Discussions where the signed-in user commented, replied, or was mentioned. */
+export async function getDiscussionActivity(login: string): Promise<{ participated: number[]; mentioned: number[] }> {
 	const user = login.toLowerCase();
 	const repo = forumRepoName().toLowerCase();
 	const repositoryId = await getRepoId();
-	const numbers = new Set<number>();
-	const cursors = new Set<string>();
-	let after: string | null = null;
+	const participated = new Set<number>();
+	const mentioned = new Set<number>();
+	const commentCursors = new Set<string>();
+	const postCursors = new Set<string>();
+	let commentAfter: string | null | undefined = null;
+	let postAfter: string | null | undefined = null;
 
-	for (;;) {
-		const data: { viewer: { login: string; repositoryDiscussionComments: ParticipationPage } } = await gql(
-			`query ($repositoryId: ID!, $after: String) {
+	do {
+		const data: {
+			viewer: { login: string; repositoryDiscussionComments?: ActivityPage<ActivityComment> };
+			repository?: { nameWithOwner: string; discussions: ActivityPage<ActivityPost> } | null;
+		} = await gql(
+			`query ($repositoryId: ID!, $owner: String!, $repo: String!,
+				$commentAfter: String, $postAfter: String, $withComments: Boolean!, $withPosts: Boolean!) {
 				viewer {
 					login
-					repositoryDiscussionComments(first: 100, after: $after, repositoryId: $repositoryId) {
+					repositoryDiscussionComments(first: 100, after: $commentAfter, repositoryId: $repositoryId) @include(if: $withComments) {
 						pageInfo { endCursor hasNextPage }
-						nodes { author { login } discussion { number repository { nameWithOwner } } }
+						nodes {
+							author { login } bodyHTML isMinimized
+							discussion { number repository { nameWithOwner } }
+						}
+					}
+				}
+				repository(owner: $owner, name: $repo) @include(if: $withPosts) {
+					nameWithOwner
+					discussions(first: 100, after: $postAfter, orderBy: { field: CREATED_AT, direction: ASC }) {
+						pageInfo { endCursor hasNextPage }
+						nodes { number author { login } bodyHTML }
 					}
 				}
 			}`,
-			{ repositoryId, after }
+			{
+				repositoryId,
+				owner: forumConfig.repo.owner,
+				repo: forumConfig.repo.name,
+				commentAfter,
+				postAfter,
+				withComments: commentAfter !== undefined,
+				withPosts: postAfter !== undefined
+			}
 		);
 		if (data.viewer.login.toLowerCase() !== user) throw new GitHubError('Your GitHub sign-in changed. Please retry.');
 
 		// GitHub can return other authors and repositories even with the repository filter.
-		const { nodes, pageInfo } = data.viewer.repositoryDiscussionComments;
-		for (const node of nodes) {
-			if (node?.author?.login.toLowerCase() === user && node.discussion.repository.nameWithOwner.toLowerCase() === repo) {
-				numbers.add(node.discussion.number);
+		const comments = data.viewer.repositoryDiscussionComments;
+		for (const node of comments?.nodes ?? []) {
+			if (!node || node.discussion.repository.nameWithOwner.toLowerCase() !== repo) continue;
+			if (node.author?.login.toLowerCase() === user) participated.add(node.discussion.number);
+			else if (!node.isMinimized && mentionsUser(node.bodyHTML, user)) mentioned.add(node.discussion.number);
+		}
+		commentAfter = comments && nextActivityCursor(comments.pageInfo, commentCursors);
+
+		const repository = data.repository;
+		if (repository) {
+			if (repository.nameWithOwner.toLowerCase() !== repo) throw new GitHubError('GitHub returned a different discussion repository.');
+			for (const post of repository.discussions.nodes) {
+				if (post && post.author?.login.toLowerCase() !== user && mentionsUser(post.bodyHTML, user)) {
+					mentioned.add(post.number);
+				}
 			}
 		}
-		if (!pageInfo.hasNextPage) return [...numbers];
-		if (!pageInfo.endCursor || cursors.has(pageInfo.endCursor)) {
-			throw new GitHubError('GitHub returned an invalid participation cursor.');
-		}
-		after = pageInfo.endCursor;
-		cursors.add(after);
-	}
-}
+		postAfter = repository ? nextActivityCursor(repository.discussions.pageInfo, postCursors) : undefined;
+	} while (commentAfter !== undefined || postAfter !== undefined);
 
-type ParticipationPage = {
-	pageInfo: PageInfo;
-	nodes: Array<{
-		author: { login: string } | null;
-		discussion: { number: number; repository: { nameWithOwner: string } };
-	} | null>;
-};
+	return { participated: [...participated], mentioned: [...mentioned] };
+}
 
 /* ----------- */
 /* Discussions */
@@ -284,13 +326,13 @@ export async function getDiscussion(number: number): Promise<Discussion> {
 						totalCount
 						pageInfo { endCursor hasNextPage }
 						nodes {
-							id bodyHTML createdAt isAnswer
+							id bodyHTML createdAt isAnswer isMinimized
 							${ACTOR}
 							${REACTIONS}
 							replies(first: 100) {
 								totalCount
 								nodes {
-									id bodyHTML createdAt isAnswer
+									id bodyHTML createdAt isAnswer isMinimized
 									${ACTOR}
 									${REACTIONS}
 								}

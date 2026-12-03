@@ -17,16 +17,18 @@
 	}: { discussions: DiscussionListItem[]; pinned: DiscussionListItem[]; showCategory?: boolean; emptyMessage?: string } = $props();
 
 	const filters = [
-		{ id: 'all', label: 'All' },
-		{ id: 'unread', label: 'Unread' },
-		{ id: 'read', label: 'Read' },
-		{ id: 'participating', label: 'Participating' }
+		{ id: 'all', label: 'All', requiresAccount: false },
+		{ id: 'unread', label: 'Unread', requiresAccount: false },
+		{ id: 'read', label: 'Read', requiresAccount: false },
+		{ id: 'participating', label: 'Participating', requiresAccount: true },
+		{ id: 'mentioned', label: 'Mentioned', requiresAccount: true }
 	] as const;
 	type Filter = (typeof filters)[number]['id'];
 	let visible = $state(forumConfig.content.pageSize);
-	const filter = $derived(filters.find(({ id }) => id === page.url.searchParams.get('filter'))?.id ?? 'all');
-	const active = $derived(!auth.signedIn && filter === 'participating' ? 'all' : filter);
-	const pending = $derived(active === 'participating' && participation.status === 'loading');
+	const filter = $derived(filters.find(({ id }) => id === page.url.searchParams.get('filter')) ?? filters[0]);
+	const active = $derived(!auth.signedIn && filter.requiresAccount ? 'all' : filter.id);
+	const accountFilter = $derived(active === 'participating' || active === 'mentioned');
+	const pending = $derived(accountFilter && participation.status === 'loading');
 	const pinnedIds = $derived(new Set(pinned.map(({ id }) => id)));
 	const visiblePins = $derived(pinned.filter(matches));
 	const matching = $derived(discussions.filter((discussion) => !pinnedIds.has(discussion.id) && matches(discussion)));
@@ -34,7 +36,8 @@
 		all: emptyMessage,
 		unread: 'No unread discussions.',
 		read: 'No discussions read yet.',
-		participating: 'No discussions you’ve participated in here.'
+		participating: 'No discussions you’ve participated in here.',
+		mentioned: 'No discussions mention you here.'
 	}[active]);
 
 	function matches(discussion: DiscussionListItem) {
@@ -42,6 +45,7 @@
 			case 'unread': return readState.isUnread(discussion);
 			case 'read': return !readState.isUnread(discussion);
 			case 'participating': return participation.isParticipating(discussion);
+			case 'mentioned': return participation.isMentioned(discussion);
 			default: return true;
 		}
 	}
@@ -57,7 +61,7 @@
 
 <div class="mb-4 flex flex-wrap gap-1.5" role="group" aria-label="Filter discussions">
 	{#each filters as option (option.id)}
-		{#if option.id !== 'participating' || auth.signedIn}
+		{#if !option.requiresAccount || auth.signedIn}
 			<button
 				type="button"
 				aria-pressed={active === option.id}
@@ -71,10 +75,12 @@
 </div>
 
 {#if pending}
-	<p role="status" class="mb-3 text-sm text-fd-muted-foreground">Checking your discussions and replies…</p>
-{:else if active === 'participating' && participation.status === 'error'}
 	<p role="status" class="mb-3 text-sm text-fd-muted-foreground">
-		Could not load all of your participation from GitHub.
+		{active === 'mentioned' ? 'Checking your mentions…' : 'Checking your discussions and replies…'}
+	</p>
+{:else if accountFilter && participation.status === 'error'}
+	<p role="status" class="mb-3 text-sm text-fd-muted-foreground">
+		{active === 'mentioned' ? 'Could not load all of your mentions from GitHub.' : 'Could not load all of your participation from GitHub.'}
 		<button type="button" onclick={() => participation.setAccount(auth.viewer?.login ?? null)} class="font-medium text-fd-link hover:underline">Try again</button>
 	</p>
 {/if}

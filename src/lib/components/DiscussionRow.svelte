@@ -19,6 +19,7 @@
 	const href = $derived(commentId ? `${discussionHref}#${encodeURIComponent(commentId)}` : discussionHref);
 	const unread = $derived(readState.isUnread(discussion));
 	const participating = $derived(participation.isParticipating(discussion));
+	const mentioned = $derived(participation.isMentioned(discussion));
 </script>
 
 <!-- The whole card is clickable via the title's stretched overlay link; the
@@ -72,6 +73,9 @@
 			{/if}
 			{#if participating}
 				<span class="rounded-full bg-fd-accent px-2 py-0.5 font-semibold text-fd-accent-foreground">Participating</span>
+			{/if}
+			{#if mentioned}
+				<span class="rounded-full border border-fd-link/30 bg-fd-card px-2 py-0.5 font-semibold text-fd-link">Mentioned</span>
 			{/if}
 			{#if discussion.author}
 				<span class="inline-flex items-center gap-1 font-medium text-fd-foreground/80">

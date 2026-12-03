@@ -300,37 +300,72 @@ describe('searchDiscussions', () => {
 	});
 });
 
-describe('getParticipatedDiscussionNumbers', () => {
-	const node = (number: number, login: string | null, repo = 'o/r') => ({
+describe('getDiscussionActivity', () => {
+	const mention = '<a class="user-mention notranslate" data-hovercard-type="user" href="https://github.com/ALICE">@Alice</a>';
+	const node = (number: number, login: string | null, repo = 'o/r', bodyHTML = '', isMinimized = false) => ({
 		author: login === null ? null : { login },
+		bodyHTML,
+		isMinimized,
 		discussion: { number, repository: { nameWithOwner: repo } }
 	});
-	const page = (nodes: Array<ReturnType<typeof node> | null>, hasNextPage: boolean, endCursor: string | null, login = 'Alice') =>
-		gqlOk({ viewer: { login, repositoryDiscussionComments: { nodes, pageInfo: { hasNextPage, endCursor } } } });
+	const post = (number: number, login: string, bodyHTML = '') => ({ number, author: { login }, bodyHTML });
+	const page = <T>(nodes: T[], endCursor: string | null, hasNextPage = endCursor !== null) =>
+		({ nodes, pageInfo: { hasNextPage, endCursor } });
+	const activity = (
+		comments?: ReturnType<typeof page<ReturnType<typeof node> | null>>,
+		posts?: ReturnType<typeof page<ReturnType<typeof post> | null>>,
+		login = 'Alice',
+		repo = 'O/R'
+	) => gqlOk({ viewer: { login, repositoryDiscussionComments: comments }, repository: posts ? { nameWithOwner: repo, discussions: posts } : null });
 
-	it('collects unique discussions across comment and reply pages and rechecks author and repository', async () => {
+	it('collects unique participation and direct mentions on independent comment and original-post pages', async () => {
 		fetchMock.mockResolvedValueOnce(gqlOk(categoriesData([])))
-			.mockResolvedValueOnce(page([node(1, 'alice'), node(2, 'alice', 'outside/repo'), node(3, 'bob'), node(4, null), null], true, 'cursor'))
-			.mockResolvedValueOnce(page([node(5, 'ALICE', 'O/R'), node(1, 'Alice')], false, null));
-		expect(await api.getParticipatedDiscussionNumbers('alice')).toEqual([1, 5]);
-		for (const [index, after] of [[1, null], [2, 'cursor']] as const) {
+			.mockResolvedValueOnce(activity(page([
+				node(1, 'alice', 'o/r', mention), node(2, 'alice', 'outside/repo', mention),
+				node(3, 'bob', 'o/r', mention), node(4, null), node(6, 'bob', 'o/r', mention, true),
+				node(15, 'bob', 'outside/repo', mention), null
+			], 'comment-cursor'), page([post(7, 'bob', mention), post(8, 'ALICE', mention), post(9, 'bob'), null], 'post-cursor')))
+			.mockResolvedValueOnce(activity(page([node(5, 'ALICE', 'O/R'), node(1, 'Alice'), node(7, 'bob', 'o/r', mention)], null),
+				page([post(10, 'bob', mention)], 'post-cursor-2')))
+			.mockResolvedValueOnce(activity(undefined, page([post(10, 'bob', mention)], null)));
+		expect(await api.getDiscussionActivity('alice')).toEqual({ participated: [1, 5], mentioned: [3, 7, 10] });
+		for (const [index, commentAfter, postAfter] of [[1, null, null], [2, 'comment-cursor', 'post-cursor'], [3, undefined, 'post-cursor-2']] as const) {
 			const request = JSON.parse(fetchMock.mock.calls[index][1].body);
-			expect(request.query).toContain('repositoryDiscussionComments(first: 100, after: $after, repositoryId: $repositoryId)');
-			expect(request.variables).toEqual({ repositoryId: 'RID', after });
+			expect(request.query).toContain('repositoryDiscussionComments(first: 100, after: $commentAfter, repositoryId: $repositoryId)');
+			expect(request.variables).toEqual({
+				repositoryId: 'RID', owner: 'o', repo: 'r', commentAfter, postAfter,
+				withComments: commentAfter !== undefined, withPosts: true
+			});
 		}
+	});
+
+	it('continues comment and reply mentions when the original-post scan has finished', async () => {
+		fetchMock.mockResolvedValueOnce(gqlOk(categoriesData([])))
+			.mockResolvedValueOnce(activity(page([], 'comment-cursor'), page([], null)))
+			.mockResolvedValueOnce(activity(page([node(4, 'bob', 'o/r', mention)], null)));
+		expect(await api.getDiscussionActivity('alice')).toEqual({ participated: [], mentioned: [4] });
+		const request = JSON.parse(fetchMock.mock.calls[2][1].body);
+		expect(request.variables).toMatchObject({ commentAfter: 'comment-cursor', withComments: true, withPosts: false });
+		expect(request.variables).not.toHaveProperty('postAfter');
 	});
 
 	it('refuses to use a different authenticated viewer', async () => {
 		fetchMock.mockResolvedValueOnce(gqlOk(categoriesData([])))
-			.mockResolvedValueOnce(page([node(3, 'alice')], false, null, 'bob'));
-		await expect(api.getParticipatedDiscussionNumbers('alice')).rejects.toThrow(/sign-in changed/i);
+			.mockResolvedValueOnce(activity(page([node(3, 'alice')], null), undefined, 'bob'));
+		await expect(api.getDiscussionActivity('alice')).rejects.toThrow(/sign-in changed/i);
+	});
+
+	it('refuses to use a different discussion repository', async () => {
+		fetchMock.mockResolvedValueOnce(gqlOk(categoriesData([])))
+			.mockResolvedValueOnce(activity(page([], null), page([post(3, 'bob', mention)], null), 'Alice', 'outside/repo'));
+		await expect(api.getDiscussionActivity('alice')).rejects.toThrow(/different discussion repository/i);
 	});
 
 	it.each([null, 'cursor'])('refuses a missing or repeated cursor (%s)', async (cursor) => {
 		fetchMock.mockResolvedValueOnce(gqlOk(categoriesData([])))
-			.mockResolvedValueOnce(page([], true, 'cursor'))
-			.mockResolvedValueOnce(page([], true, cursor));
-		await expect(api.getParticipatedDiscussionNumbers('alice')).rejects.toThrow(/invalid participation cursor/i);
+			.mockResolvedValueOnce(activity(page([], 'cursor')))
+			.mockResolvedValueOnce(activity(page([], cursor, true)));
+		await expect(api.getDiscussionActivity('alice')).rejects.toThrow(/invalid discussion activity cursor/i);
 		expect(fetchMock).toHaveBeenCalledTimes(3);
 	});
 });
