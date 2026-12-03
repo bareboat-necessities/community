@@ -8,7 +8,7 @@ The forum uses [Discussion Kit](https://github.com/NotReeceHarris/discussion-kit
 
 The [source repository](https://github.com/bareboat-necessities/lysmarine_gen) owns both the original discussions and the read-only archive. Its [archive workflow](https://github.com/bareboat-necessities/lysmarine_gen/actions/workflows/discussion-archive.yml) refreshes the public `discussion-archive` branch when a discussion or comment changes and every six hours. The periodic run picks up reactions and missed events. You can also run the workflow manually from its Actions page.
 
-The browser loads the public index and fetches a thread when opened. It shows the date of the last successful sync in the footer. Search covers discussion titles, opening posts, comments, and replies. GitHub's CDN can take a few minutes to reflect a new snapshot.
+The browser loads the public index and fetches a thread when opened. It shows the date of the last successful sync in the footer. Search covers discussion titles, opening posts, comments, and replies. The navigation uses the GitHub sections recorded in the archive, with the section order in `forum.config.ts` available for older snapshots. GitHub's CDN can take a few minutes to reflect a new snapshot.
 
 ## Develop and deploy
 

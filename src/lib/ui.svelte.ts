@@ -17,6 +17,7 @@ export const ui = $state({
 	signInOpen: false,
 	signInReturnTo: null as string | null,
 	categories: [] as Category[],
+	sections: forumConfig.content.sections,
 	categoriesLoaded: false,
 	archivedAt: null as string | null,
 	archiveError: false,
@@ -71,6 +72,7 @@ export async function loadOverview() {
 		}
 		ui.archivedAt = meta.archivedAt;
 		ui.categories = meta.categories.filter((c) => visibleSlug(c.slug));
+		ui.sections = meta.sections ?? forumConfig.content.sections;
 		ui.viewerPermission = 'READ';
 		const nodes = index.discussions.filter((d) => visibleSlug(d.category.slug));
 		ui.home = {
@@ -84,12 +86,15 @@ export async function loadOverview() {
 		return;
 	}
 	const revalidate = ui.categoriesLoaded && !ui.bootedFromArchive;
-	const archive = forumConfig.archive.enabled ? await fetchArchiveIndex() : null;
+	const [archive, meta] = forumConfig.archive.enabled
+		? await Promise.all([fetchArchiveIndex(), fetchArchiveMeta()])
+		: [null, null];
 	if (!isCurrent()) return;
 	try {
 		await swr('overview', () => getOverview({ fresh: revalidate }), (data) => {
 			if (!isCurrent()) return;
 			ui.categories = data.categories;
+			ui.sections = meta?.sections ?? forumConfig.content.sections;
 			ui.viewerPermission = data.viewerPermission;
 			ui.archivedAt = archive?.archivedAt ?? null;
 			if (archive) {

@@ -30,6 +30,11 @@ export interface NavLink {
 	external?: boolean;
 }
 
+export interface DiscussionSection {
+	name: string;
+	categorySlugs: string[];
+}
+
 export interface ForumConfig {
 	site: {
 		/** Forum name, shown in the header and page titles */
@@ -82,6 +87,8 @@ export interface ForumConfig {
 		pageSize: number;
 		/** List ordering */
 		sort: 'CREATED_AT' | 'UPDATED_AT';
+		/** Section grouping used when the archive does not specify one. */
+		sections: DiscussionSection[];
 		/**
 		 * Show a two-line body excerpt on list rows. Disabling this (together
 		 * with `articles.enabled`) lets list queries skip fetching post bodies
@@ -215,6 +222,7 @@ export const defaultConfig: ForumConfig = {
 	content: {
 		pageSize: 25,
 		sort: 'CREATED_AT',
+		sections: [],
 		listExcerpts: true,
 		articles: {
 			enabled: true,

@@ -44,7 +44,7 @@
 {:else}
 	<div class="mt-7 grid gap-6 lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-start">
 		<aside class="min-w-0 rounded-xl border border-fd-border bg-fd-card p-3 lg:order-2 lg:p-4">
-			<Sidebar categories={ui.categories} />
+			<Sidebar categories={ui.categories} sections={ui.sections} />
 		</aside>
 		<div class="min-w-0">
 			<PinnedList discussions={ui.pinned} />

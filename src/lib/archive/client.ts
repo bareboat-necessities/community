@@ -9,12 +9,14 @@
  * means "show sign-in" or "not yet archived".
  */
 import { forumConfig } from '$lib/config';
+import type { DiscussionSection } from '$lib/config/schema';
 import type { Category, Discussion, DiscussionListItem, SearchResult } from '$lib/github/types';
 
 export interface ArchiveMeta {
 	archivedAt: string;
 	categories: Category[];
 	pinned: DiscussionListItem[];
+	sections?: DiscussionSection[];
 }
 
 export interface ArchiveIndex {

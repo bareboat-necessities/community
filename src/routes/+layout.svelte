@@ -44,12 +44,22 @@
 <div class="mx-auto flex w-full max-w-[1240px] flex-1 gap-8 px-4 sm:px-6">
 	{#if !home && ui.categories.length}
 		<aside class="sticky top-17 hidden h-[calc(100dvh-4.25rem)] w-48 shrink-0 overflow-y-auto py-8 lg:block">
-			<Sidebar categories={ui.categories} />
+			<Sidebar categories={ui.categories} sections={ui.sections} />
 		</aside>
 	{/if}
 	<main id="main" tabindex="-1" class="min-w-0 flex-1 py-6 sm:py-8">
 		{#if !home}
-			<a href={resolve('/')} class="mb-4 inline-block text-sm font-medium text-fd-link hover:underline lg:hidden">All discussions</a>
+			<div class="mb-4 space-y-2 lg:hidden">
+				<a href={resolve('/')} class="inline-block text-sm font-medium text-fd-link hover:underline">All discussions</a>
+				{#if ui.categories.length}
+					<details class="rounded-lg border border-fd-border bg-fd-card px-3 py-2">
+						<summary class="cursor-pointer text-sm font-medium">Browse topics</summary>
+						<div class="pt-2">
+							<Sidebar categories={ui.categories} sections={ui.sections} showHome={false} />
+						</div>
+					</details>
+				{/if}
+			</div>
 		{/if}
 		{@render children()}
 	</main>

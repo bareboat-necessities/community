@@ -9,6 +9,7 @@ const { mockConfig, getOverview, mockAuth, fetchLedger, fetchArchiveMeta, fetchA
 			Contributor: ['both']
 		} as Record<string, string[]>,
 		content: {
+			sections: [{ name: 'Fallback', categorySlugs: ['general'] }],
 			topics: { include: [] as string[], exclude: [] as string[], restricted: ['announcements'] }
 		},
 		rep: {
@@ -204,6 +205,7 @@ describe('archive mode', () => {
 			await mod.loadOverview();
 			expect(getOverview).not.toHaveBeenCalled();
 			expect(mod.ui.categories.map((c) => c.slug)).toEqual(['general']);
+			expect(mod.ui.sections).toEqual(mockConfig.content.sections);
 			expect(mod.ui.home?.nodes.map((d) => d.id)).toEqual(['a1']);
 			expect(mod.ui.home?.pageInfo.hasNextPage).toBe(false);
 			expect(mod.ui.pinned.map((p) => p.id)).toEqual(['p1']);
@@ -239,6 +241,22 @@ describe('archive mode', () => {
 			expect(mod.ui.bootedFromArchive).toBe(false);
 			expect(mod.ui.viewerPermission).toBe('READ');
 			expect(mod.ui.categories).toEqual(cats);
+		});
+
+		it('uses archived sections across sign-in and respects an explicitly empty section list', async () => {
+			const sections = [{ name: 'Sensors', categorySlugs: ['general'] }];
+			fetchArchiveMeta.mockResolvedValue({ ...meta, sections });
+			fetchArchiveIndex.mockResolvedValue(index);
+			await mod.loadOverview();
+			expect(mod.ui.sections).toEqual(sections);
+
+			mockAuth.signedIn = true;
+			await mod.loadOverview();
+			expect(mod.ui.sections).toEqual(sections);
+
+			fetchArchiveMeta.mockResolvedValue({ ...meta, sections: [] });
+			await mod.loadOverview();
+			expect(mod.ui.sections).toEqual([]);
 		});
 
 		it('drops an archive response if the reader signs in during the request', async () => {
