@@ -82,6 +82,12 @@ describe('archive search', () => {
 		number, title, body, category: { slug }
 	});
 
+	function setIndex(discussions: ReturnType<typeof discussion>[], comments = {}) {
+		fetchMock.mockImplementation(async (url: string) =>
+			ok(url.endsWith('/comment-index.json') ? { comments } : { discussions })
+		);
+	}
+
 	it('ranks exact and partial title matches before body matches, then sorts by recency', async () => {
 		const discussions = [
 			discussion(99, 'BBN install notes', '**Marine** [radar](https://example.com)'),
@@ -91,7 +97,7 @@ describe('archive search', () => {
 			discussion(50, 'Radar setup', 'How to use marine features'),
 			discussion(100, 'Marine weather')
 		];
-		fetchMock.mockResolvedValue(ok({ discussions }));
+		setIndex(discussions);
 		const result = await client.searchArchivedDiscussions('  Ｍarine    RADAR  ');
 		expect(result.discussionCount).toBe(5);
 		expect(result.nodes.map(({ number }) => number)).toEqual([11, 21, 20, 50, 99]);
@@ -99,11 +105,11 @@ describe('archive search', () => {
 
 	it('honors included and excluded topics', async () => {
 		mockConfig.content.topics = { include: ['general', 'ideas'], exclude: ['ideas'] };
-		fetchMock.mockResolvedValue(ok({ discussions: [
+		setIndex([
 			discussion(1, 'Radar'),
 			discussion(2, 'Radar', undefined, 'show-and-tell'),
 			discussion(3, 'Radar', undefined, 'ideas')
-		] }));
+		], { 2: [{ id: 'hidden', text: 'Radar' }] });
 		const result = await client.searchArchivedDiscussions('radar');
 		expect(result.nodes.map(({ number }) => number)).toEqual([1]);
 	});
@@ -115,8 +121,7 @@ describe('archive search', () => {
 			discussion(3, 'Installing Signal K'),
 			discussion(4, 'Café on the water')
 		];
-		const fixture = { discussions };
-		fetchMock.mockResolvedValue(ok(fixture));
+		setIndex(discussions);
 		expect((await client.searchArchivedDiscussions('NMEA‑2000')).nodes.map(({ number }) => number))
 			.toEqual([1]);
 		expect((await client.searchArchivedDiscussions('Signal-K')).nodes.map(({ number }) => number))
@@ -128,11 +133,48 @@ describe('archive search', () => {
 	});
 
 	it('matches commands in opening posts and can search a loaded feed without another request', async () => {
-		fetchMock.mockResolvedValue(ok({ discussions: [discussion(1, 'Install notes', '```sh\napt-get update\n```')] }));
+		setIndex([discussion(1, 'Install notes', '```sh\napt-get update\n```')]);
 		const index = await client.fetchArchiveIndex();
 		const result = await client.searchArchivedDiscussions('apt-get', index?.discussions);
 		expect(result.nodes.map(({ number }) => number)).toEqual([1]);
-		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/posts/index.json'))).toHaveLength(1);
+	});
+
+	it('finds comment matches and links to the first matching comment after opening-post results', async () => {
+		setIndex([
+			discussion(3, 'AtomS3R compass'),
+			discussion(390, 'Mac Arthur HAT compatibility'),
+			discussion(447, 'IMU support', 'Compass and sensors'),
+			discussion(449, 'Other IMU')
+		], {
+			390: [{ id: 'unrelated', text: 'Raspberry Pi' }, { id: 'reply-390', text: 'AtomS3R compass' }],
+			447: [{ id: 'comment-447', text: 'AtomS3R' }],
+			449: [{ id: 'unrelated-449', text: 'AtomS3' }]
+		});
+
+		const result = await client.searchArchivedDiscussions('Atoms3r compass');
+		expect(result.nodes.map(({ number }) => number)).toEqual([3, 447, 390]);
+		expect(result.commentIds).toEqual({ 390: 'reply-390', 447: 'comment-447' });
+		expect(result.commentsUnavailable).toBe(false);
+
+		await client.searchArchivedDiscussions('compass');
+		expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/comment-index.json'))).toHaveLength(1);
+	});
+
+	it('keeps opening-post matches and retries when the comments index is temporarily unavailable', async () => {
+		fetchMock.mockImplementation(async (url: string) =>
+			url.endsWith('/comment-index.json') ? { ok: false, status: 503 } : ok({
+				discussions: [discussion(1, 'AtomS3R'), discussion(447, 'IMU support')]
+			})
+		);
+		const initial = await client.searchArchivedDiscussions('atoms3r');
+		expect(initial.nodes.map(({ number }) => number)).toEqual([1]);
+		expect(initial.commentsUnavailable).toBe(true);
+
+		setIndex([discussion(447, 'IMU support')], { 447: [{ id: 'comment-447', text: 'AtomS3R' }] });
+		const retried = await client.searchArchivedDiscussions('atoms3r');
+		expect(retried.commentIds).toEqual({ 447: 'comment-447' });
+		expect(retried.commentsUnavailable).toBe(false);
 	});
 
 	it('does not fetch when given a blank query', async () => {

@@ -8,11 +8,13 @@
 
 	let {
 		discussion,
-		showCategory = true
-	}: { discussion: DiscussionListItem; showCategory?: boolean } = $props();
+		showCategory = true,
+		commentId
+	}: { discussion: DiscussionListItem; showCategory?: boolean; commentId?: string } = $props();
 
 	const article = $derived(isArticle(discussion.body));
-	const href = $derived(resolve('/d/[number]', { number: String(discussion.number) }));
+	const discussionHref = $derived(resolve('/d/[number]', { number: String(discussion.number) }));
+	const href = $derived(commentId ? `${discussionHref}#${encodeURIComponent(commentId)}` : discussionHref);
 </script>
 
 <!-- The whole card is clickable via the title's stretched overlay link; the
@@ -79,6 +81,9 @@
 			{/if}
 			{#if discussion.answered}
 				<span class="font-medium text-fd-link">Answered</span>
+			{/if}
+			{#if commentId}
+				<span class="font-medium text-fd-link">Match in comments</span>
 			{/if}
 			<span class="ml-auto inline-flex items-center gap-3">
 				{#if forumConfig.features.upvotes}

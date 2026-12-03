@@ -22,6 +22,16 @@ export interface ArchiveIndex {
 	discussions: DiscussionListItem[];
 }
 
+interface CommentIndex {
+	archivedAt: string;
+	comments: Record<number, { id: string; text: string }[]>;
+}
+
+export interface ArchivedSearchResult extends SearchResult {
+	commentIds?: Record<number, string>;
+	commentsUnavailable?: boolean;
+}
+
 /** Per-user rep file (`profiles/<login>/rep.json`) */
 export interface ProfileRep {
 	rep: number;
@@ -58,6 +68,16 @@ export function fetchArchiveIndex(): Promise<ArchiveIndex | null> {
 	return pendingIndex;
 }
 
+let commentIndex: Promise<CommentIndex | null> | undefined;
+
+function fetchCommentIndex(): Promise<CommentIndex | null> {
+	commentIndex ??= fetchJson<CommentIndex>('posts/comment-index.json').then((index) => {
+		if (!index) commentIndex = undefined;
+		return index;
+	});
+	return commentIndex;
+}
+
 function normalizeSearchText(text: string): string {
 	return text
 		.normalize('NFKD')
@@ -67,20 +87,29 @@ function normalizeSearchText(text: string): string {
 		.trim();
 }
 
+function matchText(text: string) {
+	const compact = text.replaceAll(' ', '');
+	return (term: string) => text.includes(term) || (term.length >= 4 && compact.includes(term));
+}
+
 export async function searchArchivedDiscussions(
 	query: string,
 	discussions?: readonly DiscussionListItem[]
-): Promise<SearchResult> {
+): Promise<ArchivedSearchResult> {
 	const phrase = normalizeSearchText(query);
 	if (!phrase) return { discussionCount: 0, nodes: [] };
 
-	const posts = discussions ?? (await fetchArchiveIndex())?.discussions;
+	const [posts, replies] = await Promise.all([
+		discussions ?? fetchArchiveIndex().then((index) => index?.discussions),
+		fetchCommentIndex()
+	]);
 	if (!posts) throw new Error('The discussion archive could not be loaded. Please try again.');
 
 	const { include, exclude } = forumConfig.content.topics;
 	const terms = [...new Set(phrase.split(' '))];
 	const compactPhrase = phrase.replaceAll(' ', '');
 	const matches = [];
+	const commentIds: Record<number, string> = {};
 	for (const discussion of posts) {
 		const { slug } = discussion.category;
 		if (exclude.includes(slug) || (include.length > 0 && !include.includes(slug))) continue;
@@ -92,12 +121,19 @@ export async function searchArchivedDiscussions(
 				.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
 		);
 		const compactTitle = title.replaceAll(' ', '');
-		const compactBody = body.replaceAll(' ', '');
-		const inTitle = (term: string) => title.includes(term) ||
-			(term.length >= 4 && compactTitle.includes(term));
-		const inBody = (term: string) => body.includes(term) ||
-			(term.length >= 4 && compactBody.includes(term));
-		if (!terms.every((term) => inTitle(term) || inBody(term))) continue;
+		const inTitle = matchText(title);
+		const inBody = matchText(body);
+		if (!terms.every((term) => inTitle(term) || inBody(term))) {
+			const comment = replies?.comments[discussion.number]?.find(({ text }) => {
+				const inComment = matchText(normalizeSearchText(text));
+				return terms.every((term) => inTitle(term) || inBody(term) || inComment(term));
+			});
+			if (comment) {
+				commentIds[discussion.number] = comment.id;
+				matches.push({ discussion, score: -1 });
+			}
+			continue;
+		}
 
 		let score = terms.filter(inTitle).length;
 		if (title.includes(phrase) || (compactPhrase.length >= 4 && compactTitle.includes(compactPhrase))) {
@@ -109,7 +145,7 @@ export async function searchArchivedDiscussions(
 	const nodes = matches
 		.sort((a, b) => b.score - a.score || b.discussion.number - a.discussion.number)
 		.map(({ discussion }) => discussion);
-	return { discussionCount: nodes.length, nodes };
+	return { discussionCount: nodes.length, nodes, commentIds, commentsUnavailable: !replies };
 }
 
 export function fetchArchivedDiscussion(number: number): Promise<Discussion | null> {
