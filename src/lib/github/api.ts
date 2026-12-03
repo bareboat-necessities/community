@@ -326,13 +326,13 @@ export async function getDiscussion(number: number): Promise<Discussion> {
 						totalCount
 						pageInfo { endCursor hasNextPage }
 						nodes {
-							id bodyHTML createdAt isAnswer isMinimized
+							id bodyHTML createdAt isAnswer isMinimized viewerCanDelete
 							${ACTOR}
 							${REACTIONS}
 							replies(first: 100) {
 								totalCount
 								nodes {
-									id bodyHTML createdAt isAnswer isMinimized
+									id bodyHTML createdAt isAnswer isMinimized viewerCanDelete
 									${ACTOR}
 									${REACTIONS}
 								}
@@ -528,15 +528,37 @@ export async function updateDiscussion(
 	return data.updateDiscussion.discussion;
 }
 
-/** Permanently delete a discussion (author or repository write access only). */
+function invalidateDiscussionDeletion() {
+	overviewPromise = null;
+	try {
+		for (const prefix of ['discussion', 'overview', 'profile']) invalidateCache(prefix);
+	} catch {
+		// Browser storage can be unavailable after GitHub has confirmed deletion.
+	}
+}
+
+/** Permanently delete a discussion when the signed-in user has GitHub's permission. */
 export async function deleteDiscussion(id: string): Promise<void> {
-	await gql(
+	const data = await gql<{ deleteDiscussion: { clientMutationId: string | null } | null }>(
 		`mutation ($input: DeleteDiscussionInput!) {
 			deleteDiscussion(input: $input) { clientMutationId }
 		}`,
 		{ input: { id } }
 	);
-	invalidateCache('discussion');
+	if (!data?.deleteDiscussion) throw new GitHubError('GitHub did not confirm the discussion deletion.');
+	invalidateDiscussionDeletion();
+}
+
+/** Delete a comment or reply. GitHub preserves replies when wiping a parent comment. */
+export async function deleteDiscussionComment(id: string): Promise<void> {
+	const data = await gql<{ deleteDiscussionComment: { clientMutationId: string | null } | null }>(
+		`mutation ($input: DeleteDiscussionCommentInput!) {
+			deleteDiscussionComment(input: $input) { clientMutationId }
+		}`,
+		{ input: { id } }
+	);
+	if (!data?.deleteDiscussionComment) throw new GitHubError('GitHub did not confirm the comment deletion.');
+	invalidateDiscussionDeletion();
 }
 
 export async function createDiscussion(opts: {
@@ -570,7 +592,7 @@ export async function addComment(
 	const data = await gql<{ addDiscussionComment: { comment: Reply } }>(
 		`mutation ($input: AddDiscussionCommentInput!) {
 			addDiscussionComment(input: $input) {
-				comment { id bodyHTML createdAt ${ACTOR} ${REACTIONS} }
+				comment { id bodyHTML createdAt viewerCanDelete ${ACTOR} ${REACTIONS} }
 			}
 		}`,
 		{ input: { discussionId, body, ...(replyToId ? { replyToId } : {}) } }

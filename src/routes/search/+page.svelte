@@ -7,6 +7,7 @@
 	import Loading from '$lib/components/Loading.svelte';
 	import SignInPrompt from '$lib/components/SignInPrompt.svelte';
 	import { forumConfig, githubForumUrl } from '$lib/config';
+	import { isDeletedDiscussion } from '$lib/discussion-deletions';
 	import { searchDiscussions } from '$lib/github/api';
 	import { auth } from '$lib/github/auth.svelte';
 	import { archiveMode, ui } from '$lib/ui.svelte';
@@ -61,7 +62,12 @@
 		pending.then(
 			(data) => {
 				if (!active) return;
-				result = data;
+				const nodes = data.nodes.filter((post) => !isDeletedDiscussion(post.number));
+				result = {
+					...data,
+					nodes,
+					discussionCount: Math.max(nodes.length, data.discussionCount - (data.nodes.length - nodes.length))
+				};
 				loading = false;
 			},
 			(err: unknown) => {

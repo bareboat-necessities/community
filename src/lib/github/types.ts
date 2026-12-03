@@ -65,6 +65,7 @@ export interface Reply {
 	reactionGroups: ReactionGroup[];
 	isAnswer?: boolean;
 	isMinimized?: boolean;
+	viewerCanDelete?: boolean;
 }
 
 export interface Comment extends Reply {

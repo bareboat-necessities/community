@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { forumConfig } from '$lib/config';
+	import { isDeletedComment } from '$lib/discussion-deletions';
 	import { addComment } from '$lib/github/api';
 	import { auth } from '$lib/github/auth.svelte';
 	import type { Comment, Reply } from '$lib/github/types';
 	import { ui } from '$lib/ui.svelte';
 	import { timeAgo } from '$lib/utils';
+	import DeleteDiscussionItem from './DeleteDiscussionItem.svelte';
 	import MarkdownEditor from './MarkdownEditor.svelte';
 	import ReactionBar from './ReactionBar.svelte';
 	import UserBadges from './UserBadges.svelte';
@@ -15,7 +17,8 @@
 		discussionId,
 		locked = false,
 		githubThreadUrl,
-		onposted
+		onposted,
+		ondelete
 	}: {
 		comment: Comment & { url?: string };
 		discussionId: string;
@@ -23,6 +26,7 @@
 		githubThreadUrl?: string;
 		/** Called with the created reply — the parent inserts it into the thread */
 		onposted: (reply: Reply) => void;
+		ondelete: (id: string) => Promise<void>;
 	} = $props();
 
 	let replying = $state(false);
@@ -34,6 +38,7 @@
 		githubThreadUrl && `${githubThreadUrl}${comment.url?.match(/#discussioncomment-\d+$/)?.[0] ?? ''}`
 	);
 	const viewer = $derived(auth.viewer?.login.toLowerCase());
+	const deleted = $derived(isDeletedComment(comment.id));
 	const ownComment = $derived(isOwn(comment.author));
 	const ownReply = $derived(comment.replies.nodes.some((reply) => isOwn(reply.author)));
 
@@ -42,7 +47,7 @@
 	}
 
 	function startReply() {
-		if (locked) return;
+		if (locked || deleted) return;
 		if (!auth.signedIn) {
 			const returnTo = new URL(location.href);
 			returnTo.hash = comment.id;
@@ -55,7 +60,7 @@
 
 	async function submitReply(e: SubmitEvent) {
 		e.preventDefault();
-		if (busy || uploading || locked || !auth.signedIn || !replyBody.trim()) return;
+		if (busy || uploading || locked || deleted || !auth.signedIn || !replyBody.trim()) return;
 		const token = auth.token;
 		const publishReply = onposted;
 		busy = true;
@@ -111,41 +116,39 @@
 		: ownComment || ownReply ? 'border-fd-primary/45' : 'border-fd-border'}"
 	id={comment.id}
 >
-	<div class="flex flex-wrap items-center gap-2 border-b border-fd-border px-4 py-2.5">
-		{@render authorLine(comment.author, comment.createdAt)}
-		{#if ownComment || ownReply}
-			<span class="rounded-full bg-fd-accent px-2 py-0.5 text-xs font-semibold text-fd-accent-foreground">{ownComment ? 'Your comment' : 'Participating'}</span>
-		{/if}
-		{#if comment.isAnswer}
-			{@render answerBadge()}
-		{/if}
-	</div>
+	{#if !deleted}
+		<div class="flex flex-wrap items-center gap-2 border-b border-fd-border px-4 py-2.5">
+			{@render authorLine(comment.author, comment.createdAt)}
+			{#if ownComment || ownReply}
+				<span class="rounded-full bg-fd-accent px-2 py-0.5 text-xs font-semibold text-fd-accent-foreground">{ownComment ? 'Your comment' : 'Participating'}</span>
+			{/if}
+			{#if comment.isAnswer}
+				{@render answerBadge()}
+			{/if}
+		</div>
+	{/if}
 
 	<div class="markdown px-4 py-3">
 		{@html comment.bodyHTML}
 	</div>
 
-	<div class="flex flex-wrap items-center gap-3 px-4 pb-3">
-		{#if forumConfig.features.reactions}
-			<ReactionBar subjectId={comment.id} groups={comment.reactionGroups} readOnly={!!githubThreadUrl} />
-		{/if}
-		{#if !locked && githubCommentUrl && !auth.canSignIn}
-			<a
-				href={githubCommentUrl}
-				class="ml-auto text-sm font-medium text-fd-link hover:underline"
-			>
-				Reply on GitHub
-			</a>
-		{:else if !locked && (auth.signedIn || auth.canSignIn)}
-			<button
-				type="button"
-				onclick={startReply}
-				class="ml-auto text-xs font-medium text-fd-muted-foreground hover:text-fd-foreground"
-			>
-				Reply
-			</button>
-		{/if}
-	</div>
+	{#if !deleted}
+		<div class="flex flex-wrap items-center gap-3 px-4 pb-3">
+			{#if forumConfig.features.reactions}
+				<ReactionBar subjectId={comment.id} groups={comment.reactionGroups} readOnly={!!githubThreadUrl} />
+			{/if}
+			<div class="ml-auto flex flex-wrap items-center gap-2">
+				{#if !locked && githubCommentUrl && !auth.canSignIn}
+					<a href={githubCommentUrl} class="text-sm font-medium text-fd-link hover:underline">Reply on GitHub</a>
+				{:else if !locked && (auth.signedIn || auth.canSignIn)}
+					<button type="button" onclick={startReply} class="text-xs font-medium text-fd-muted-foreground hover:text-fd-foreground">Reply</button>
+				{/if}
+				{#if auth.signedIn && comment.viewerCanDelete}
+					<DeleteDiscussionItem kind="comment" hasReplies={comment.replies.totalCount > 0} onDelete={() => ondelete(comment.id)} />
+				{/if}
+			</div>
+		</div>
+	{/if}
 
 	{#if comment.replies.nodes.length > 0 || replying}
 		<div class="space-y-3 border-t border-fd-border bg-fd-muted/30 px-4 py-3">
@@ -162,6 +165,9 @@
 							{#if reply.isAnswer}
 								{@render answerBadge()}
 							{/if}
+							{#if auth.signedIn && reply.viewerCanDelete}
+								<DeleteDiscussionItem kind="reply" onDelete={() => ondelete(reply.id)} />
+							{/if}
 						</div>
 						<div class="markdown mt-1 text-sm">
 							{@html reply.bodyHTML}
@@ -175,7 +181,7 @@
 				</div>
 			{/each}
 
-			{#if replying}
+			{#if replying && !deleted}
 				<form onsubmit={submitReply} class="pt-1">
 					<MarkdownEditor bind:value={replyBody} bind:uploading uploadDisabled={busy || locked} label="Reply" rows={3} placeholder="Write a reply…" />
 					{#if error}<p role="alert" class="mt-2 text-sm text-red-500">{error}</p>{/if}

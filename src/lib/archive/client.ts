@@ -10,6 +10,7 @@
  */
 import { forumConfig } from '$lib/config';
 import type { DiscussionSection } from '$lib/config/schema';
+import { isDeletedComment, isDeletedDiscussion } from '$lib/discussion-deletions';
 import type { Category, Discussion, DiscussionListItem, SearchResult } from '$lib/github/types';
 
 export interface ArchiveMeta {
@@ -113,6 +114,7 @@ export async function searchArchivedDiscussions(
 	const matches = [];
 	const commentIds: Record<number, string> = {};
 	for (const discussion of posts) {
+		if (isDeletedDiscussion(discussion.number)) continue;
 		const { slug } = discussion.category;
 		if (exclude.includes(slug) || (include.length > 0 && !include.includes(slug))) continue;
 
@@ -126,7 +128,8 @@ export async function searchArchivedDiscussions(
 		const inTitle = matchText(title);
 		const inBody = matchText(body);
 		if (!terms.every((term) => inTitle(term) || inBody(term))) {
-			const comment = replies?.comments[discussion.number]?.find(({ text }) => {
+			const comment = replies?.comments[discussion.number]?.find(({ id, text }) => {
+				if (isDeletedComment(id)) return false;
 				const inComment = matchText(normalizeSearchText(text));
 				return terms.every((term) => inTitle(term) || inBody(term) || inComment(term));
 			});

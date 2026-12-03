@@ -5,15 +5,18 @@
 	import { tick, untrack } from 'svelte';
 	import { swr, writeCache } from '$lib/cache';
 	import CommentCard from '$lib/components/CommentCard.svelte';
+	import DeleteDiscussionItem from '$lib/components/DeleteDiscussionItem.svelte';
 	import Loading from '$lib/components/Loading.svelte';
 	import MarkdownEditor from '$lib/components/MarkdownEditor.svelte';
 	import ReactionBar from '$lib/components/ReactionBar.svelte';
 	import SignInPrompt from '$lib/components/SignInPrompt.svelte';
 	import UserBadges from '$lib/components/UserBadges.svelte';
 	import { forumConfig, githubForumUrl } from '$lib/config';
+	import { applyDiscussionDeletions, isDeletedDiscussion, rememberDeletedComment, rememberDeletedDiscussion } from '$lib/discussion-deletions';
 	import {
 		addComment,
 		deleteDiscussion,
+		deleteDiscussionComment,
 		getDiscussion,
 		isArticle,
 		stripMarker,
@@ -25,7 +28,7 @@
 	import { fetchArchivedDiscussion } from '$lib/archive/client';
 	import { participation } from '$lib/participation.svelte';
 	import { readState } from '$lib/read-state.svelte';
-	import { archiveMode, ui } from '$lib/ui.svelte';
+	import { archiveMode, loadOverview, removeDeletedDiscussionsFromOverview, ui } from '$lib/ui.svelte';
 	import { formatDate, timeAgo } from '$lib/utils';
 
 	let discussion = $state<Discussion | null>(null);
@@ -38,6 +41,7 @@
 	let postError = $state<string | null>(null);
 	let upvoteBusy = $state(false);
 	let viewRevision = 0;
+	let threadMutation = 0;
 
 	const number = $derived.by(() => {
 		const param = page.params.number ?? '';
@@ -95,18 +99,43 @@
 		}
 	}
 
-	let deleteBusy = $state(false);
 	async function removeDiscussion() {
-		if (!discussion || deleteBusy) return;
-		if (!confirm('Permanently delete this post and all its comments?')) return;
-		deleteBusy = true;
-		try {
-			await deleteDiscussion(discussion.id);
-			await goto(resolve('/'));
-		} catch (err) {
-			error = err instanceof Error ? err.message : 'Failed to delete the post.';
-			deleteBusy = false;
+		const target = discussion;
+		const revision = viewRevision;
+		if (!auth.signedIn || !target?.viewerCanDelete) throw new Error('GitHub did not grant permission to delete this discussion.');
+		await deleteDiscussion(target.id);
+		rememberDeletedDiscussion(target.number);
+		removeDeletedDiscussionsFromOverview();
+		void loadOverview();
+		if (viewRevision === revision && discussion?.id === target.id) {
+			discussion = null;
+			error = 'This discussion was deleted.';
+			await goto(resolve('/')).catch(() => { /* The deleted discussion message has a link back. */ });
 		}
+	}
+
+	async function removeComment(id: string) {
+		const thread = discussion;
+		const permitted = thread?.comments.nodes.some((comment) =>
+			(comment.id === id && comment.viewerCanDelete) ||
+			comment.replies.nodes.some((reply) => reply.id === id && reply.viewerCanDelete)
+		);
+		if (!auth.signedIn || !thread || !permitted) throw new Error('GitHub did not grant permission to delete this comment.');
+		const token = auth.token;
+		const revision = viewRevision;
+		const stillViewing = () => viewRevision === revision && auth.token === token && discussion?.id === thread.id;
+		await deleteDiscussionComment(id);
+		rememberDeletedComment(id);
+		if (!stillViewing() || !discussion) return;
+		discussion = applyDiscussionDeletions(discussion);
+		persist();
+		const mutation = threadMutation;
+		void getDiscussion(thread.number).then((fresh) => {
+			if (!stillViewing() || threadMutation !== mutation) return;
+			discussion = applyDiscussionDeletions(fresh);
+			readState.markRead(discussion);
+			persist();
+		}).catch(() => { /* The confirmed local deletion remains visible if refresh fails. */ });
 	}
 
 	$effect(() => {
@@ -131,14 +160,25 @@
 		posting = false;
 		function display(fresh: Discussion) {
 			if (!isCurrent() || fresh.number !== requestedNumber) return;
-			discussion = fresh;
+			if (isDeletedDiscussion(fresh.number)) {
+				discussion = null;
+				error = 'This discussion was deleted.';
+				loading = false;
+				return;
+			}
+			const visible = applyDiscussionDeletions(fresh);
+			discussion = visible;
 			loading = false;
 			untrack(() => {
-				readState.markRead(fresh);
-				participation.rememberDiscussion(fresh);
+				readState.markRead(visible);
+				participation.rememberDiscussion(visible);
 			});
 		}
 		try {
+			if (isDeletedDiscussion(requestedNumber)) {
+				error = 'This discussion was deleted.';
+				return;
+			}
 			if (readOnly) {
 				const archived = await fetchArchivedDiscussion(requestedNumber);
 				if (!isCurrent()) return;
@@ -164,7 +204,14 @@
 
 	/** Persist the locally-updated thread so the cache stays fresh */
 	function persist() {
-		if (discussion) writeCache(`discussion:${number}`, $state.snapshot(discussion));
+		if (discussion) {
+			threadMutation += 1;
+			try {
+				writeCache(`discussion:${number}`, $state.snapshot(discussion));
+			} catch {
+				// Keep the displayed update when browser storage is blocked.
+			}
+		}
 	}
 
 	function recordReplyActivity(thread: Discussion, reply: Reply) {
@@ -340,15 +387,8 @@
 						Edit
 					</button>
 				{/if}
-				{#if discussion.viewerCanDelete && !editing}
-					<button
-						type="button"
-						onclick={removeDiscussion}
-						disabled={deleteBusy}
-						class="rounded-md px-2 py-1 font-medium text-red-500 transition-colors hover:bg-red-500/10 disabled:opacity-50"
-					>
-						{deleteBusy ? 'Deleting…' : 'Delete'}
-					</button>
+				{#if auth.signedIn && discussion.viewerCanDelete && !editing}
+					<DeleteDiscussionItem kind="discussion" onDelete={removeDiscussion} />
 				{/if}
 				<a
 					href={reportUrl}
@@ -454,6 +494,7 @@
 						locked={discussion.locked}
 						githubThreadUrl={archiveMode() ? githubThreadUrl : undefined}
 						onposted={replyHandler(discussion.id, comment.id)}
+						ondelete={removeComment}
 					/>
 				{/each}
 			</div>

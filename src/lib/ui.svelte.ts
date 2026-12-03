@@ -1,6 +1,7 @@
 import { fetchArchiveIndex, fetchArchiveMeta } from './archive/client';
 import { swr } from './cache';
 import { forumConfig } from './config';
+import { isDeletedDiscussion } from './discussion-deletions';
 import { getOverview } from './github/api';
 import { auth } from './github/auth.svelte';
 import type {
@@ -50,6 +51,22 @@ function visibleSlug(slug: string): boolean {
 	return (include.length === 0 || include.includes(slug)) && !exclude.includes(slug);
 }
 
+function keepDiscussion(post: DiscussionListItem): boolean {
+	return !isDeletedDiscussion(post.number);
+}
+
+function withoutDeleted(page: DiscussionPage): DiscussionPage {
+	const nodes = page.nodes.filter(keepDiscussion);
+	if (nodes.length === page.nodes.length) return page;
+	return { ...page, nodes, totalCount: Math.max(nodes.length, page.totalCount - (page.nodes.length - nodes.length)) };
+}
+
+/** Remove confirmed deletions immediately, including any locally pinned copy. */
+export function removeDeletedDiscussionsFromOverview(): void {
+	if (ui.home) ui.home = withoutDeleted(ui.home);
+	ui.pinned = ui.pinned.filter(keepDiscussion);
+}
+
 /**
  * Boot the forum in one GraphQL round-trip: categories, viewer permission and
  * the home feed. Safe to call repeatedly — the layout and the home page both
@@ -74,13 +91,13 @@ export async function loadOverview() {
 		ui.categories = meta.categories.filter((c) => visibleSlug(c.slug));
 		ui.sections = meta.sections ?? forumConfig.content.sections;
 		ui.viewerPermission = 'READ';
-		const nodes = index.discussions.filter((d) => visibleSlug(d.category.slug));
+		const nodes = index.discussions.filter((d) => visibleSlug(d.category.slug) && keepDiscussion(d));
 		ui.home = {
 			totalCount: nodes.length,
 			pageInfo: { endCursor: null, hasNextPage: false },
 			nodes
 		};
-		ui.pinned = meta.pinned.filter((d) => visibleSlug(d.category.slug));
+		ui.pinned = meta.pinned.filter((d) => visibleSlug(d.category.slug) && keepDiscussion(d));
 		ui.categoriesLoaded = true;
 		ui.bootedFromArchive = true;
 		return;
@@ -97,18 +114,19 @@ export async function loadOverview() {
 			ui.sections = meta?.sections ?? forumConfig.content.sections;
 			ui.viewerPermission = data.viewerPermission;
 			ui.archivedAt = archive?.archivedAt ?? null;
+			const live = withoutDeleted(data.discussions);
 			if (archive) {
-				const recent = data.discussions.nodes;
+				const recent = live.nodes;
 				const included = new Set(recent.map((post) => post.id));
 				const nodes = [
 					...recent,
-					...archive.discussions.filter((post) => !included.has(post.id) && visibleSlug(post.category.slug))
+					...archive.discussions.filter((post) => !included.has(post.id) && visibleSlug(post.category.slug) && keepDiscussion(post))
 				];
-				ui.home = { ...data.discussions, totalCount: Math.max(data.discussions.totalCount, nodes.length), nodes };
+				ui.home = { ...live, totalCount: Math.max(live.totalCount, nodes.length), nodes };
 			} else {
-				ui.home = data.discussions;
+				ui.home = live;
 			}
-			ui.pinned = data.pinned;
+			ui.pinned = data.pinned.filter(keepDiscussion);
 			ui.categoriesLoaded = true;
 			ui.bootedFromArchive = false;
 		});

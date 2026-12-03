@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { mockConfig, getOverview, mockAuth, fetchLedger, fetchArchiveMeta, fetchArchiveIndex } =
 	vi.hoisted(() => ({
 	mockConfig: {
+		repo: { owner: 'o', name: 'r' },
 		admins: { logins: ['root'], badgeLabel: 'ADMIN' },
 		badges: {
 			Moderator: ['mod', 'both'],
@@ -92,6 +93,22 @@ describe('loadOverview', () => {
 		await mod.loadOverview();
 		await mod.loadOverview();
 		expect(getOverview).toHaveBeenLastCalledWith({ fresh: true });
+	});
+
+	it('removes confirmed deletions from the current feed and pins exactly once', async () => {
+		mod.removeDeletedDiscussionsFromOverview();
+		expect(mod.ui.home).toBeNull();
+		const removed = { id: 'deleted', number: 1 };
+		const kept = { id: 'kept', number: 2 };
+		const discussions = { ...feed, totalCount: 5, nodes: [removed, kept] };
+		getOverview.mockResolvedValue({ categories: cats, viewerPermission: 'READ', discussions, pinned: [removed, kept] });
+		await mod.loadOverview();
+		const { rememberDeletedDiscussion } = await import('$lib/discussion-deletions');
+		rememberDeletedDiscussion(1);
+		mod.removeDeletedDiscussionsFromOverview();
+		mod.removeDeletedDiscussionsFromOverview();
+		expect(mod.ui.home).toEqual({ ...discussions, totalCount: 4, nodes: [kept] });
+		expect(mod.ui.pinned).toEqual([kept]);
 	});
 
 	it('ignores an obsolete live overview after the account changes', async () => {
@@ -257,6 +274,31 @@ describe('archive mode', () => {
 			fetchArchiveMeta.mockResolvedValue({ ...meta, sections: [] });
 			await mod.loadOverview();
 			expect(mod.ui.sections).toEqual([]);
+		});
+
+		it('keeps deletions out of archived pins and the merged live feed', async () => {
+			const post = (number: number) => ({ id: `post-${number}`, number, category: { slug: 'general' } });
+			const archived = { ...index, discussions: [post(1), post(2), post(3), post(4)] };
+			fetchArchiveMeta.mockResolvedValue({ ...meta, pinned: [post(3), post(4)] });
+			fetchArchiveIndex.mockResolvedValue(archived);
+			const { rememberDeletedDiscussion } = await import('$lib/discussion-deletions');
+			rememberDeletedDiscussion(2);
+			rememberDeletedDiscussion(3);
+			await mod.loadOverview();
+			expect(mod.ui.home?.totalCount).toBe(2);
+			expect(mod.ui.home?.nodes.map(({ number }) => number)).toEqual([1, 4]);
+			expect(mod.ui.pinned.map(({ number }) => number)).toEqual([4]);
+
+			mockAuth.signedIn = true;
+			getOverview.mockResolvedValue({
+				categories: cats, viewerPermission: 'READ',
+				discussions: { ...feed, totalCount: 5, nodes: [post(5), post(2), post(1)] },
+				pinned: [post(2), post(5)]
+			});
+			await mod.loadOverview();
+			expect(mod.ui.home?.totalCount).toBe(4);
+			expect(mod.ui.home?.nodes.map(({ number }) => number)).toEqual([5, 1, 4]);
+			expect(mod.ui.pinned.map(({ number }) => number)).toEqual([5]);
 		});
 
 		it('drops an archive response if the reader signs in during the request', async () => {

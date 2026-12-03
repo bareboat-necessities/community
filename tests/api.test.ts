@@ -271,9 +271,16 @@ describe('listDiscussions', () => {
 });
 
 describe('getDiscussion', () => {
-	it('returns the discussion', async () => {
-		fetchMock.mockResolvedValue(gqlOk({ repository: { discussion: { id: 'D', number: 7 } } }));
-		expect(await api.getDiscussion(7)).toEqual({ id: 'D', number: 7 });
+	it('returns the discussion with GitHub delete permissions for comments and replies', async () => {
+		const discussion = {
+			id: 'D', number: 7, viewerCanDelete: true,
+			comments: { nodes: [{ viewerCanDelete: true, replies: { nodes: [{ viewerCanDelete: false }] } }] }
+		};
+		fetchMock.mockResolvedValue(gqlOk({ repository: { discussion } }));
+		expect(await api.getDiscussion(7)).toEqual(discussion);
+		const { query } = JSON.parse(fetchMock.mock.calls[0][1].body);
+		expect(query).toMatch(/comments\(first: 100\)[\s\S]*nodes \{\s*id bodyHTML createdAt isAnswer isMinimized viewerCanDelete/);
+		expect(query).toMatch(/replies\(first: 100\)[\s\S]*nodes \{\s*id bodyHTML createdAt isAnswer isMinimized viewerCanDelete/);
 	});
 
 	it('throws when it does not exist', async () => {
@@ -415,9 +422,11 @@ describe('addComment', () => {
 	});
 
 	it('sends a threaded reply', async () => {
-		fetchMock.mockResolvedValue(gqlOk({ addDiscussionComment: { comment: { id: 'c' } } }));
-		await api.addComment('DID', 'hello', 'PARENT');
+		const reply = { id: 'c', viewerCanDelete: true };
+		fetchMock.mockResolvedValue(gqlOk({ addDiscussionComment: { comment: reply } }));
+		expect(await api.addComment('DID', 'hello', 'PARENT')).toEqual(reply);
 		const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+		expect(body.query).toContain('comment { id bodyHTML createdAt viewerCanDelete');
 		expect(body.variables.input).toEqual({ discussionId: 'DID', body: 'hello', replyToId: 'PARENT' });
 	});
 });
@@ -444,14 +453,43 @@ describe('updateDiscussion', () => {
 	});
 });
 
-describe('deleteDiscussion', () => {
-	it('deletes by node id and invalidates caches', async () => {
+describe('discussion deletion', () => {
+	it('keeps a successful deletion successful when the browser cache is unavailable', async () => {
 		fetchMock.mockResolvedValue(gqlOk({ deleteDiscussion: { clientMutationId: null } }));
-		await api.deleteDiscussion('DID');
-		const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-		expect(body.query).toContain('deleteDiscussion');
-		expect(body.variables.input).toEqual({ id: 'DID' });
-		expect(invalidateCache).toHaveBeenCalledWith('discussion');
+		invalidateCache.mockImplementationOnce(() => { throw new Error('Storage unavailable'); });
+		await expect(api.deleteDiscussion('NODE-ID')).resolves.toBeUndefined();
+	});
+
+	it.each(['deleteDiscussion', 'deleteDiscussionComment'] as const)('%s uses the node ID and invalidates thread, overview and profile data', async (mutation) => {
+		fetchMock.mockResolvedValueOnce(gqlOk(categoriesData([cat('before')])))
+			.mockResolvedValueOnce(gqlOk({ [mutation]: { clientMutationId: null } }))
+			.mockResolvedValueOnce(gqlOk(categoriesData([cat('after')])));
+		expect((await api.getOverview()).categories).toEqual([cat('before')]);
+		await api[mutation]('NODE-ID');
+		const request = fetchMock.mock.calls[1][1];
+		const body = JSON.parse(request.body);
+		expect(body.query).toContain(`${mutation}(input: $input)`);
+		expect(body.variables.input).toEqual({ id: 'NODE-ID' });
+		expect(request.headers.Authorization).toBe('Bearer tok');
+		expect(invalidateCache.mock.calls).toEqual([['discussion'], ['overview'], ['profile']]);
+		expect((await api.getOverview()).categories).toEqual([cat('after')]);
+	});
+
+	it.each(['deleteDiscussion', 'deleteDiscussionComment'] as const)('%s preserves cached data when GitHub denies access', async (mutation) => {
+		fetchMock.mockResolvedValue({
+			ok: true,
+			status: 200,
+			json: async () => ({ errors: [{ type: 'FORBIDDEN', message: 'Permission to delete denied' }] })
+		});
+		await expect(api[mutation]('NODE-ID')).rejects.toThrow('Permission to delete denied');
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(invalidateCache).not.toHaveBeenCalled();
+	});
+
+	it.each(['deleteDiscussion', 'deleteDiscussionComment'] as const)('%s requires GitHub to confirm the deletion', async (mutation) => {
+		fetchMock.mockResolvedValue(gqlOk({ [mutation]: null }));
+		await expect(api[mutation]('NODE-ID')).rejects.toThrow(/did not confirm/i);
+		expect(invalidateCache).not.toHaveBeenCalled();
 	});
 });
 

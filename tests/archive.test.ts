@@ -16,6 +16,7 @@ const ok = (data: unknown) => ({ ok: true, json: async () => data });
 
 beforeEach(async () => {
 	vi.resetModules();
+	localStorage.clear();
 	fetchMock = vi.fn();
 	vi.stubGlobal('fetch', fetchMock);
 	mockConfig.content.topics = { include: [], exclude: [] };
@@ -158,6 +159,31 @@ describe('archive search', () => {
 		expect(result.commentsUnavailable).toBe(false);
 
 		await client.searchArchivedDiscussions('compass');
+		expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/comment-index.json'))).toHaveLength(1);
+	});
+
+	it('excludes deleted threads and comments even when the search index is already cached', async () => {
+		setIndex([
+			discussion(1, 'Deleted discussion', 'Radar setup'),
+			discussion(2, 'Installation tips'),
+			discussion(3, 'Hardware questions'),
+			discussion(4, 'Radar FAQ')
+		], {
+			1: [{ id: 'reply-in-deleted-thread', text: 'Radar' }],
+			2: [{ id: 'deleted-reply', text: 'Radar' }, { id: 'remaining-reply', text: 'Radar tips' }],
+			3: [{ id: 'deleted-comment', text: 'Radar' }]
+		});
+		const before = await client.searchArchivedDiscussions('radar');
+		expect(before.discussionCount).toBe(4);
+		expect(before.commentIds).toEqual({ 2: 'deleted-reply', 3: 'deleted-comment' });
+		const { rememberDeletedDiscussion, rememberDeletedComment } = await import('$lib/discussion-deletions');
+		rememberDeletedDiscussion(1);
+		rememberDeletedComment('deleted-reply');
+		rememberDeletedComment('deleted-comment');
+		const after = await client.searchArchivedDiscussions('radar');
+		expect(after.discussionCount).toBe(2);
+		expect(after.nodes.map(({ number }) => number)).toEqual([4, 2]);
+		expect(after.commentIds).toEqual({ 2: 'remaining-reply' });
 		expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/comment-index.json'))).toHaveLength(1);
 	});
 
