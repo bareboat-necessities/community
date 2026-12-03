@@ -12,26 +12,119 @@ export const basicFormats = [
 	{ id: 'taskList', label: 'Task list', symbol: '☐ Task' }
 ] as const;
 
-export const extraFormats = [
-	{ id: 'table', label: 'Table', symbol: 'Table' },
-	{ id: 'image', label: 'Image', symbol: 'Image' },
-	{ id: 'details', label: 'Collapsed section', symbol: 'Details' },
-	{ id: 'mention', label: 'Mention', symbol: '@' },
-	{ id: 'reference', label: 'Discussion / issue reference', symbol: '#' },
-	{ id: 'emoji', label: 'Emoji', symbol: '☺' },
-	{ id: 'alert', label: 'Alert', symbol: 'Alert' },
-	{ id: 'math', label: 'Math', symbol: 'Math' },
-	{ id: 'diagram', label: 'Mermaid diagram', symbol: 'Diagram' },
-	{ id: 'geojson', label: 'GeoJSON map', symbol: 'GeoJSON' },
-	{ id: 'topojson', label: 'TopoJSON map', symbol: 'TopoJSON' },
-	{ id: 'stl', label: 'STL model', symbol: 'STL' },
-	{ id: 'footnote', label: 'Footnote', symbol: 'Footnote' },
-	{ id: 'subscript', label: 'Subscript', symbol: 'x₂' },
-	{ id: 'superscript', label: 'Superscript', symbol: 'x²' },
-	{ id: 'horizontalRule', label: 'Horizontal rule', symbol: '―' }
+export const extraFormatGroups = [
+	{
+		title: 'Content',
+		formats: [
+			{ id: 'emoji', label: 'Emoji', symbol: '☺' },
+			{ id: 'alert', label: 'Alert', symbol: 'Alert' },
+			{ id: 'table', label: 'Table', symbol: 'Table' },
+			{ id: 'image', label: 'Image URL', symbol: 'Image' },
+			{ id: 'details', label: 'Collapsed section', symbol: 'Details' },
+			{ id: 'horizontalRule', label: 'Horizontal rule', symbol: '―' }
+		]
+	},
+	{
+		title: 'References',
+		formats: [
+			{ id: 'mention', label: 'Mention', symbol: '@' },
+			{ id: 'reference', label: 'Discussion / issue reference', symbol: '#' },
+			{ id: 'footnote', label: 'Footnote', symbol: 'Footnote' }
+		]
+	},
+	{
+		title: 'Technical',
+		formats: [
+			{ id: 'math', label: 'Math', symbol: 'Math' },
+			{ id: 'subscript', label: 'Subscript', symbol: 'x₂' },
+			{ id: 'superscript', label: 'Superscript', symbol: 'x²' },
+			{ id: 'diagram', label: 'Mermaid diagram', symbol: 'Diagram' },
+			{ id: 'geojson', label: 'GeoJSON map', symbol: 'GeoJSON' },
+			{ id: 'topojson', label: 'TopoJSON map', symbol: 'TopoJSON' },
+			{ id: 'stl', label: 'STL model', symbol: 'STL' }
+		]
+	}
 ] as const;
 
+type ExtraFormat = (typeof extraFormatGroups)[number]['formats'][number];
+export const extraFormats = extraFormatGroups.flatMap<ExtraFormat>(({ formats }) => formats);
 export type MarkdownFormat = (typeof basicFormats)[number]['id'] | (typeof extraFormats)[number]['id'];
+
+export const alertTypes = [
+	{ id: 'NOTE', label: 'Note', description: 'Information readers should know.' },
+	{ id: 'TIP', label: 'Tip', description: 'Helpful advice for completing a task.' },
+	{ id: 'IMPORTANT', label: 'Important', description: 'Essential information for completing a task.' },
+	{ id: 'WARNING', label: 'Warning', description: 'Urgent information that needs immediate attention.' },
+	{ id: 'CAUTION', label: 'Caution', description: 'Risks or potential negative outcomes.' }
+] as const;
+
+export type GitHubAlertType = (typeof alertTypes)[number]['id'];
+
+export const emojiGroups = [
+	{
+		title: 'Reactions',
+		emoji: [
+			{ shortcode: 'smile', glyph: '😄', name: 'Smile' },
+			{ shortcode: 'joy', glyph: '😂', name: 'Tears of joy' },
+			{ shortcode: 'laughing', glyph: '😆', name: 'Laughing' },
+			{ shortcode: 'wink', glyph: '😉', name: 'Wink' },
+			{ shortcode: 'heart_eyes', glyph: '😍', name: 'Heart eyes' },
+			{ shortcode: 'thinking', glyph: '🤔', name: 'Thinking' },
+			{ shortcode: 'confused', glyph: '😕', name: 'Confused' },
+			{ shortcode: 'sweat_smile', glyph: '😅', name: 'Smiling with sweat' },
+			{ shortcode: 'cry', glyph: '😢', name: 'Crying' },
+			{ shortcode: 'sunglasses', glyph: '😎', name: 'Sunglasses' }
+		]
+	},
+	{
+		title: 'Feedback',
+		emoji: [
+			{ shortcode: 'thumbsup', glyph: '👍', name: 'Thumbs up' },
+			{ shortcode: 'thumbsdown', glyph: '👎', name: 'Thumbs down' },
+			{ shortcode: 'heart', glyph: '❤️', name: 'Heart' },
+			{ shortcode: 'tada', glyph: '🎉', name: 'Celebration' },
+			{ shortcode: 'eyes', glyph: '👀', name: 'Eyes' },
+			{ shortcode: 'wave', glyph: '👋', name: 'Wave hello' },
+			{ shortcode: 'pray', glyph: '🙏', name: 'Folded hands' },
+			{ shortcode: 'clap', glyph: '👏', name: 'Clapping hands' },
+			{ shortcode: 'white_check_mark', glyph: '✅', name: 'Check mark' },
+			{ shortcode: 'warning', glyph: '⚠️', name: 'Warning' },
+			{ shortcode: 'x', glyph: '❌', name: 'Cross mark' }
+		]
+	},
+	{
+		title: 'Objects',
+		emoji: [
+			{ shortcode: 'bulb', glyph: '💡', name: 'Light bulb' },
+			{ shortcode: 'memo', glyph: '📝', name: 'Memo' },
+			{ shortcode: 'wrench', glyph: '🔧', name: 'Wrench' },
+			{ shortcode: 'gear', glyph: '⚙️', name: 'Gear' },
+			{ shortcode: 'bug', glyph: '🐛', name: 'Bug' },
+			{ shortcode: 'camera', glyph: '📷', name: 'Camera' },
+			{ shortcode: 'paperclip', glyph: '📎', name: 'Paperclip' },
+			{ shortcode: 'link', glyph: '🔗', name: 'Link' },
+			{ shortcode: 'rocket', glyph: '🚀', name: 'Rocket' }
+		]
+	},
+	{
+		title: 'Marine',
+		emoji: [
+			{ shortcode: 'anchor', glyph: '⚓', name: 'Anchor' },
+			{ shortcode: 'sailboat', glyph: '⛵', name: 'Sailboat' },
+			{ shortcode: 'ocean', glyph: '🌊', name: 'Water wave' },
+			{ shortcode: 'compass', glyph: '🧭', name: 'Compass' },
+			{ shortcode: 'world_map', glyph: '🗺️', name: 'Map' },
+			{ shortcode: 'fish', glyph: '🐟', name: 'Fish' },
+			{ shortcode: 'whale', glyph: '🐳', name: 'Spouting whale' },
+			{ shortcode: 'dolphin', glyph: '🐬', name: 'Dolphin' }
+		]
+	}
+] as const;
+
+export interface MarkdownFormatOptions {
+	alertType?: GitHubAlertType;
+	emoji?: string;
+}
 
 interface Snippet {
 	prefix: string;
@@ -39,7 +132,7 @@ interface Snippet {
 	suffix: string;
 }
 
-type Format = (selected: string, document: string, following: string) => Snippet;
+type Format = (selected: string, document: string, following: string, options: MarkdownFormatOptions) => Snippet;
 
 function snippet(prefix: string, selection: string, suffix = ''): Snippet {
 	return { prefix, selection, suffix };
@@ -109,10 +202,14 @@ const formats: Record<MarkdownFormat, Format> = {
 	details: (selected) => snippet('<details>\n<summary>Details</summary>\n\n', selected || 'Details go here.', '\n\n</details>'),
 	mention: (selected) => snippet('@', selected.replace(/^@/, '') || 'username'),
 	reference: (selected) => snippet('#', selected.replace(/^#/, '') || '123'),
-	emoji: (selected) => snippet(':', selected.replace(/^:|:$/g, '') || 'smile', ':'),
-	alert: (selected) => {
-		const quote = linePrefixes(selected, () => '> ', 'Note text');
-		return { ...quote, prefix: `> [!NOTE]\n${quote.prefix}` };
+	emoji: (selected, _document, _following, { emoji }) => {
+		if (emoji) return snippet(`:${emoji}:`, '');
+		return snippet(':', selected.replace(/^:|:$/g, '') || 'smile', ':');
+	},
+	alert: (selected, _document, _following, { alertType = 'NOTE' }) => {
+		const label = alertType[0] + alertType.slice(1).toLowerCase();
+		const quote = linePrefixes(selected, () => '> ', `${label} text`);
+		return { ...quote, prefix: `> [!${alertType}]\n${quote.prefix}` };
 	},
 	math: (selected) => snippet('$', selected || 'x^2', '$'),
 	diagram: (selected) => fencedBlock(selected, 'mermaid', 'flowchart TD\n  A[Start] --> B[End]'),
@@ -140,11 +237,11 @@ const blocks = new Set<MarkdownFormat>([
 	'details', 'alert', 'diagram', 'geojson', 'topojson', 'stl', 'horizontalRule'
 ]);
 
-export function formatMarkdown(text: string, start: number, end: number, format: MarkdownFormat) {
+export function formatMarkdown(text: string, start: number, end: number, format: MarkdownFormat, options: MarkdownFormatOptions = {}) {
 	const before = text.slice(0, start);
 	const replaceEnd = format === 'footnote' ? text.length : end;
 	const after = text.slice(replaceEnd);
-	let { prefix, selection, suffix } = formats[format](text.slice(start, end), text, text.slice(end, replaceEnd));
+	let { prefix, selection, suffix } = formats[format](text.slice(start, end), text, text.slice(end, replaceEnd), options);
 
 	if (blocks.has(format)) {
 		if (before && !before.endsWith('\n\n')) prefix = (before.endsWith('\n') ? '\n' : '\n\n') + prefix;

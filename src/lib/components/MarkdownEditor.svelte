@@ -1,9 +1,18 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { appendAttachments, attachmentAccept, attachmentEndpoint, uploadAttachment, type Attachment } from '$lib/attachments';
 	import { forumConfig } from '$lib/config';
 	import { renderMarkdown } from '$lib/github/api';
 	import { auth } from '$lib/github/auth.svelte';
-	import { basicFormats, extraFormats, formatMarkdown, type MarkdownFormat } from '$lib/markdown-editor';
+	import {
+		alertTypes,
+		basicFormats,
+		emojiGroups,
+		extraFormatGroups,
+		formatMarkdown,
+	type MarkdownFormat,
+	type MarkdownFormatOptions
+	} from '$lib/markdown-editor';
 
 	let {
 		value = $bindable(''),
@@ -16,7 +25,10 @@
 
 	let textarea: HTMLTextAreaElement;
 	let tab = $state<'write' | 'preview'>('write');
-	let moreOpen = $state(false);
+	let formatMenu = $state<'formats' | 'emoji' | 'alert' | null>(null);
+	let emojiQuery = $state('');
+	let moreButton: HTMLButtonElement;
+	let backButton = $state<HTMLButtonElement>();
 	let preview = $state<{ draft: string; html: string } | null>(null);
 	let previewLoading = $state(false);
 	let previewError = $state(false);
@@ -33,6 +45,16 @@
 		italic: 'Control+I Meta+I',
 		link: 'Control+K Meta+K'
 	};
+	const visibleEmoji = $derived.by(() => {
+		const query = emojiQuery.trim().toLowerCase().replace(/^:|:$/g, '');
+		if (!query) return emojiGroups;
+		return emojiGroups.map((group) => ({
+			...group,
+			emoji: group.emoji.filter(({ glyph, name, shortcode }) =>
+				name.toLowerCase().includes(query) || shortcode.includes(query) || glyph === query
+			)
+		})).filter((group) => group.emoji.length);
+	});
 
 	$effect(() => {
 		const token = auth.token;
@@ -93,8 +115,9 @@
 		void attach([...transfer.files]);
 	}
 
-	function applyFormat(format: MarkdownFormat) {
-		const edit = formatMarkdown(textarea.value, textarea.selectionStart, textarea.selectionEnd, format);
+	function applyFormat(format: MarkdownFormat, options?: MarkdownFormatOptions) {
+		const edit = formatMarkdown(textarea.value, textarea.selectionStart, textarea.selectionEnd, format, options);
+		formatMenu = null;
 		textarea.focus();
 		textarea.setSelectionRange(edit.replaceStart, edit.replaceEnd);
 		// Use the native edit when available so toolbar actions participate in Undo.
@@ -105,7 +128,33 @@
 		textarea.setSelectionRange(edit.start, edit.end);
 	}
 
+	async function chooseFormat(format: MarkdownFormat) {
+		if (format !== 'emoji' && format !== 'alert') {
+			applyFormat(format);
+			return;
+		}
+		emojiQuery = '';
+		formatMenu = format;
+		await tick();
+		backButton?.focus();
+	}
+
+	async function backToFormats() {
+		formatMenu = 'formats';
+		await tick();
+		moreButton.focus();
+	}
+
+	function closeMenuOnEscape(event: KeyboardEvent) {
+		if (event.key !== 'Escape' || !formatMenu) return;
+		event.preventDefault();
+		event.stopPropagation();
+		formatMenu = null;
+		moreButton.focus();
+	}
+
 	function onEditorKeydown(event: KeyboardEvent) {
+		closeMenuOnEscape(event);
 		if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey || event.isComposing) return;
 		const format = shortcutFormats[event.key.toLowerCase()];
 		if (!format) return;
@@ -121,6 +170,7 @@
 	}
 
 	async function showPreview() {
+		formatMenu = null;
 		tab = 'preview';
 		const draft = value;
 		if (previewLoading || !draft.trim() || preview?.draft === draft) return;
@@ -176,34 +226,107 @@
 					aria-label={format.label}
 					aria-keyshortcuts={shortcuts[format.id]}
 					title={format.label}
-					class="min-h-10 min-w-10 rounded-md px-1.5 font-mono text-sm font-semibold text-fd-foreground hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring"
+					class="min-h-10 min-w-10 rounded-md px-1.5 text-fd-foreground hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring {format.id === 'heading' || format.id === 'bold' ? 'font-sans text-lg font-black' : 'font-mono text-sm font-semibold'}"
 					class:italic={format.id === 'italic'}
 					class:line-through={format.id === 'strike'}
 					onpointerdown={(event) => event.preventDefault()}
 					onclick={() => applyFormat(format.id)}
+					onkeydown={closeMenuOnEscape}
 				>{format.symbol}</button>
 			{/each}
 			<button
+				bind:this={moreButton}
 				type="button"
-				aria-expanded={moreOpen}
-				class="min-h-10 rounded-md px-2 text-sm font-medium text-fd-foreground hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring"
+				aria-label="More formatting"
+				aria-expanded={formatMenu !== null}
+				class="min-h-10 rounded-md px-2.5 text-sm font-semibold text-fd-foreground hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring aria-expanded:bg-fd-accent"
 				onpointerdown={(event) => event.preventDefault()}
-				onclick={() => (moreOpen = !moreOpen)}
-			>More formatting</button>
+				onclick={() => (formatMenu = formatMenu ? null : 'formats')}
+				onkeydown={closeMenuOnEscape}
+			>More <span class="ml-0.5 text-xs" aria-hidden="true">▾</span></button>
 		</div>
-		{#if moreOpen}
-			<div class="flex flex-wrap gap-1 border-b border-fd-border bg-fd-muted/40 p-2" role="group" aria-label="More formatting options">
-				{#each extraFormats as format (format.id)}
-					<button
-						type="button"
-						class="min-h-10 rounded-md border border-fd-border bg-fd-card px-2.5 text-sm hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring"
-						onpointerdown={(event) => event.preventDefault()}
-						onclick={() => {
-							moreOpen = false;
-							applyFormat(format.id);
-						}}
-					>{format.label}</button>
-				{/each}
+		{#if formatMenu}
+			<div class="border-b border-fd-border bg-fd-muted/40 p-2.5" role="group" aria-label="More formatting options">
+				{#if formatMenu === 'formats'}
+					<div class="grid items-start gap-2 sm:grid-cols-3">
+						{#each extraFormatGroups as group (group.title)}
+							<div class="min-w-0 rounded-lg border border-fd-border bg-fd-card p-1" role="group" aria-label={group.title}>
+								<p class="px-2 pt-1.5 pb-1 text-xs font-semibold text-fd-muted-foreground">{group.title}</p>
+								<div class="grid grid-cols-2 sm:grid-cols-1">
+									{#each group.formats as format (format.id)}
+										<button
+											type="button"
+											class="min-h-10 rounded-md px-2 py-1.5 text-left text-sm leading-snug hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring"
+											onpointerdown={(event) => event.preventDefault()}
+											onclick={() => chooseFormat(format.id)}
+											onkeydown={closeMenuOnEscape}
+										>{format.label}{#if format.id === 'emoji' || format.id === 'alert'}<span class="ml-1 text-fd-muted-foreground" aria-hidden="true">›</span>{/if}</button>
+									{/each}
+								</div>
+							</div>
+						{/each}
+					</div>
+				{:else}
+					<div class="mb-2 flex flex-wrap items-center gap-2">
+						<button
+							bind:this={backButton}
+							type="button"
+							onclick={backToFormats}
+							onkeydown={closeMenuOnEscape}
+							class="min-h-9 rounded-md px-2 text-sm text-fd-link hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring"
+						>Back to formatting</button>
+						<p class="text-sm font-semibold">{formatMenu === 'emoji' ? 'Emoji' : 'Alert type'}</p>
+					</div>
+					{#if formatMenu === 'emoji'}
+						<input
+							type="search"
+							bind:value={emojiQuery}
+							aria-label="Search emoji"
+							placeholder="Search emoji"
+							onkeydown={(event) => {
+								closeMenuOnEscape(event);
+								if (event.key === 'Enter') event.preventDefault();
+							}}
+							class="mb-2 min-h-10 w-full rounded-lg border border-fd-border bg-fd-card px-3 text-base sm:text-sm"
+						/>
+						<div class="max-h-64 overflow-y-auto rounded-lg bg-fd-card px-2 py-1" role="group" aria-label="Emoji picker">
+							{#each visibleEmoji as group (group.title)}
+								<p class="px-1 pt-2 pb-1 text-xs font-semibold text-fd-muted-foreground">{group.title}</p>
+								<div class="flex flex-wrap gap-0.5" role="group" aria-label={group.title}>
+									{#each group.emoji as emoji (emoji.shortcode)}
+										<button
+											type="button"
+											aria-label={emoji.name}
+											title={emoji.name}
+											class="size-10 rounded-md text-xl hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring"
+											onpointerdown={(event) => event.preventDefault()}
+											onclick={() => applyFormat('emoji', { emoji: emoji.shortcode })}
+											onkeydown={closeMenuOnEscape}
+										>{emoji.glyph}</button>
+									{/each}
+								</div>
+							{:else}
+								<p role="status" class="px-1 py-2 text-sm text-fd-muted-foreground">No emoji found.</p>
+							{/each}
+						</div>
+					{:else}
+						<div class="grid gap-1.5 sm:grid-cols-2" role="group" aria-label="Alert types">
+							{#each alertTypes as alert (alert.id)}
+								<button
+									type="button"
+									aria-label={alert.label}
+									class="rounded-lg border border-fd-border bg-fd-card px-3 py-2 text-left hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring"
+									onpointerdown={(event) => event.preventDefault()}
+									onclick={() => applyFormat('alert', { alertType: alert.id })}
+									onkeydown={closeMenuOnEscape}
+								>
+									<span class="block text-sm font-semibold">{alert.label}</span>
+									<span class="block text-xs text-fd-muted-foreground">{alert.description}</span>
+								</button>
+							{/each}
+						</div>
+					{/if}
+				{/if}
 			</div>
 		{/if}
 		<textarea

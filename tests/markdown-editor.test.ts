@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { basicFormats, extraFormats, formatMarkdown, type MarkdownFormat } from '../src/lib/markdown-editor';
+import { alertTypes, basicFormats, extraFormats, formatMarkdown, type MarkdownFormat } from '../src/lib/markdown-editor';
 
 describe('formatMarkdown', () => {
 	it.each([...basicFormats, ...extraFormats])('inserts an editable $label starter', ({ id }) => {
@@ -52,6 +52,24 @@ describe('formatMarkdown', () => {
 		const image = formatMarkdown('a c', 2, 2, 'image');
 		expect(image.value).toBe('a ![Image description](https://example.com)c');
 		expect(image.value.slice(image.start, image.end)).toBe('Image description');
+	});
+
+	it('inserts the chosen emoji shortcode and puts the caret after it', () => {
+		const emoji = formatMarkdown('A boat awaits.', 2, 6, 'emoji', { emoji: 'sailboat' });
+		expect(emoji.value).toBe('A :sailboat: awaits.');
+		expect(emoji).toMatchObject({ start: 12, end: 12, replaceStart: 2, replaceEnd: 6, replacement: ':sailboat:' });
+	});
+
+	it.each(alertTypes)('inserts a $label alert with editable text', ({ id, label }) => {
+		const alert = formatMarkdown('', 0, 0, 'alert', { alertType: id });
+		expect(alert.value).toBe(`> [!${id}]\n> ${label} text`);
+		expect(alert.value.slice(alert.start, alert.end)).toBe(`${label} text`);
+	});
+
+	it('formats the selected alert text across lines and preserves the surrounding draft', () => {
+		const alert = formatMarkdown('Before\nFirst\nSecond\nAfter', 7, 19, 'alert', { alertType: 'CAUTION' });
+		expect(alert.value).toBe('Before\n\n> [!CAUTION]\n> First\n> Second\n\nAfter');
+		expect(alert.value.slice(alert.start, alert.end)).toBe('First\n> Second');
 	});
 
 	it.each([
