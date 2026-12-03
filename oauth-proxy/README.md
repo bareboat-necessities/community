@@ -32,8 +32,8 @@ Set these GitHub Actions repository **variables** in `bareboat-necessities/commu
 
 | Variable | Value |
 | --- | --- |
-| `GITHUB_APP_CLIENT_ID` | The app's public Client ID |
-| `GITHUB_OAUTH_PROXY_URL` | The endpoint's HTTPS URL including `/exchange` |
+| `DISCUSSIONS_APP_CLIENT_ID` | The app's public Client ID |
+| `DISCUSSIONS_OAUTH_PROXY_URL` | The endpoint's HTTPS URL including `/exchange` |
 
 If the variables are unset, visitors can browse the archive and use the GitHub links to post. The GitHub API does not accept poll options when creating a discussion, so the Polls topic uses GitHub's poll composer.
 
