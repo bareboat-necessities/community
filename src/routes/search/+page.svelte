@@ -29,6 +29,24 @@
 		}
 	}
 
+	async function searchForum(term: string, signedIn: boolean): Promise<ArchivedSearchResult> {
+		if (!forumConfig.archive.enabled) return searchDiscussions(term);
+
+		const archived = searchArchivedDiscussions(term, untrack(() => ui.bootedFromArchive ? ui.home?.nodes : undefined));
+		if (!signedIn) return archived;
+
+		const [archive, live] = await Promise.allSettled([archived, searchDiscussions(term)]);
+		if (archive.status === 'rejected') {
+			if (live.status === 'rejected') throw archive.reason;
+			return { ...live.value, commentsUnavailable: true };
+		}
+		if (live.status === 'rejected') return archive.value;
+
+		const known = new Set(archive.value.nodes.map((post) => post.id));
+		const nodes = [...archive.value.nodes, ...live.value.nodes.filter((post) => !known.has(post.id))];
+		return { ...archive.value, nodes, discussionCount: nodes.length };
+	}
+
 	$effect(() => {
 		const term = request.query;
 		const archived = archiveMode();
@@ -39,9 +57,7 @@
 		if (!canSearch || !term) return;
 
 		let active = true;
-		const pending = forumConfig.archive.enabled
-			? searchArchivedDiscussions(term, untrack(() => ui.bootedFromArchive ? ui.home?.nodes : undefined))
-			: searchDiscussions(term);
+		const pending = searchForum(term, auth.signedIn);
 		pending.then(
 			(data) => {
 				if (!active) return;

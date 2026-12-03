@@ -290,6 +290,14 @@ describe('searchDiscussions', () => {
 		const body = JSON.parse(fetchMock.mock.calls[0][1].body);
 		expect(body.variables.q).toBe('repo:o/r hello');
 	});
+
+	it('keeps only results belonging to the forum repository', async () => {
+		const local = { id: 'local', repository: { nameWithOwner: 'o/r' } };
+		fetchMock.mockResolvedValue(gqlOk({ search: { discussionCount: 2, nodes: [
+			local, { id: 'other', repository: { nameWithOwner: 'o/other' } }
+		] } }));
+		expect(await api.searchDiscussions('hello')).toEqual({ discussionCount: 1, nodes: [local] });
+	});
 });
 
 describe('createDiscussion', () => {

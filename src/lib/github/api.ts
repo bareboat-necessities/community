@@ -263,12 +263,16 @@ export async function searchDiscussions(term: string): Promise<SearchResult> {
 		`query ($q: String!) {
 			search(query: $q, type: DISCUSSION, first: 25) {
 				discussionCount
-				nodes { ... on Discussion { ${LIST_ITEM} } }
+				nodes { ... on Discussion { ${LIST_ITEM} repository { nameWithOwner } } }
 			}
 		}`,
 		{ q }
 	);
-	return data.search;
+	const nodes = data.search.nodes.filter((discussion) => discussion.repository?.nameWithOwner === forumRepoName());
+	return {
+		discussionCount: nodes.length === data.search.nodes.length ? data.search.discussionCount : nodes.length,
+		nodes
+	};
 }
 
 /* -------------- */
