@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { flushSync, tick } from 'svelte';
 	import { appendAttachments, attachmentAccept, attachmentEndpoint, uploadAttachment, type Attachment } from '$lib/attachments';
 	import { forumConfig } from '$lib/config';
 	import { renderMarkdown } from '$lib/github/api';
@@ -193,6 +193,11 @@
 		previewLoading = false;
 		previewError = false;
 		tab = 'write';
+	}
+
+	export function focus() {
+		if (tab === 'preview') flushSync(showWrite);
+		textarea.focus();
 	}
 
 	async function showPreview() {

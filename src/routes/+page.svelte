@@ -4,8 +4,10 @@
 	import Loading from '$lib/components/Loading.svelte';
 	import Sidebar from '$lib/components/Sidebar.svelte';
 	import { forumConfig, githubForumUrl, githubNewDiscussionUrl } from '$lib/config';
+	import { readDiscussionDraft } from '$lib/discussion-draft';
 	import { auth } from '$lib/github/auth.svelte';
 	import { loadOverview, ui } from '$lib/ui.svelte';
+	const hasDraft = $derived(Boolean(auth.viewer && readDiscussionDraft(auth.viewer.login)));
 </script>
 
 <svelte:head>
@@ -21,7 +23,7 @@
 			class="mt-6 inline-flex items-center gap-2 rounded-lg bg-[#b3eee1] px-4 py-2.5 text-sm font-semibold text-[#14352f] hover:bg-[#d1faee] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-white"
 		>
 			<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-			{auth.canSignIn ? 'New discussion' : 'New discussion on GitHub'}
+			{auth.canSignIn ? (hasDraft ? 'Continue draft' : 'New discussion') : 'New discussion on GitHub'}
 		</a>
 	</div>
 </section>
