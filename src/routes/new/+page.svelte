@@ -14,7 +14,7 @@
 	let title = $state('');
 	let body = $state('');
 	let sectionChoice = $state('');
-	let topicChoice = $state('');
+	let topicChoice = $state<string | null>(null);
 	let posting = $state(false);
 	let published = $state<number | null>(null);
 	let error = $state<string | null>(null);
@@ -39,15 +39,16 @@
 		return groups.find((group) => group.id === sectionId)?.categories ?? [];
 	});
 	const categoryId = $derived.by(() => {
-		const preferredId = topicChoice || initialCategory?.id || '';
-		if (sectionCategories.some((category) => category.id === preferredId)) return preferredId;
+		if (groups.length && topicChoice === '') return '';
+		const preferredTopic = sectionCategories.find((category) => category.id === (topicChoice ?? initialCategory?.id));
+		if (preferredTopic) return preferredTopic.id;
 		return !groups.length || sectionCategories.length === 1 ? sectionCategories[0]?.id ?? '' : '';
 	});
 
 	afterNavigate(({ from, to }) => {
 		if (from?.url?.searchParams.get('topic') === to?.url?.searchParams.get('topic')) return;
 		sectionChoice = '';
-		topicChoice = '';
+		topicChoice = null;
 	});
 
 	async function publish(event: SubmitEvent) {
@@ -102,7 +103,7 @@
 						<label for="discussion-section" class="mb-1 block text-sm font-medium">Section</label>
 						<select id="discussion-section" value={sectionId} required disabled={posting} onchange={(event) => {
 							sectionChoice = event.currentTarget.value;
-							topicChoice = '';
+							topicChoice = null;
 						}} class="w-full rounded-lg border border-fd-border bg-fd-card px-3 py-2 text-sm">
 							<option value="" disabled>Choose a section</option>
 							{#each groups as group (group.id)}
@@ -115,7 +116,7 @@
 				<div>
 					<label for="discussion-topic" class="mb-1 block text-sm font-medium">Topic</label>
 					<select id="discussion-topic" value={categoryId} required disabled={posting || !sectionCategories.length} onchange={(event) => (topicChoice = event.currentTarget.value)} class="w-full rounded-lg border border-fd-border bg-fd-card px-3 py-2 text-sm disabled:opacity-50">
-						{#if groups.length}<option value="" disabled>Choose a topic</option>{/if}
+						{#if groups.length}<option value="">Choose a topic</option>{/if}
 						{#each sectionCategories as category (category.id)}
 							<option value={category.id}>{category.name}</option>
 						{/each}
