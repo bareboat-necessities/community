@@ -6,6 +6,7 @@
 	import { auth } from '$lib/github/auth.svelte';
 
 	let error = $state<string | null>(null);
+	let retrying = $state(false);
 	let started = false;
 
 	$effect(() => {
@@ -18,12 +19,29 @@
 				error = err instanceof Error ? err.message : 'GitHub sign-in failed.';
 			});
 	});
+
+	async function retry() {
+		retrying = true;
+		try {
+			await auth.beginOAuth(new URL(resolve('/auth/callback'), location.href).href, resolve('/'));
+		} catch (err) {
+			error = err instanceof Error ? err.message : 'GitHub sign-in failed.';
+			retrying = false;
+		}
+	}
 </script>
 
 {#if error}
 	<div class="rounded-2xl border border-dashed border-fd-border py-16 text-center">
 		<p role="alert" class="font-medium text-red-500">{error}</p>
-		<a href={resolve('/')} class="mt-2 inline-block text-sm text-fd-link hover:underline">Back to the forum</a>
+		<div class="mt-3 flex flex-wrap justify-center gap-4 px-3 text-sm">
+			{#if auth.oauthAvailable}
+				<button type="button" onclick={retry} disabled={retrying} class="font-medium text-fd-link hover:underline disabled:opacity-50">
+					{retrying ? 'Opening GitHub…' : 'Sign in again in this browser'}
+				</button>
+			{/if}
+			<a href={resolve('/')} class="text-fd-link hover:underline">Back to the forum</a>
+		</div>
 	</div>
 {:else}
 	<Loading />

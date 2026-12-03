@@ -3,12 +3,14 @@ import { forumConfig } from '$lib/config';
 import type { Viewer } from './types';
 
 const CALLBACK_PATH = '/auth/callback';
+const OAUTH_FLOW_LIFETIME_MS = 10 * 60 * 1000;
 
 interface OAuthFlow {
 	state: string;
 	codeVerifier: string;
 	redirectUri: string;
 	returnPath: string;
+	expiresAt?: number;
 }
 
 type AuthMethod = 'oauth' | 'pat';
@@ -17,6 +19,60 @@ function storageKey(item: string): string {
 	const { owner, name } = forumConfig.repo;
 	return `discussion-kit:${owner}/${name}:${item}`;
 }
+
+function parseFlow(raw: string | null): OAuthFlow | null {
+	try {
+		return JSON.parse(raw ?? 'null') as OAuthFlow | null;
+	} catch {
+		return null;
+	}
+}
+
+function rememberFlow(flow: OAuthFlow): void {
+	const prefix = storageKey('oauth-flow:');
+	const raw = JSON.stringify(flow);
+	try {
+		for (const key of Object.keys(localStorage)) {
+			if (!key.startsWith(prefix)) continue;
+			const previous = parseFlow(localStorage.getItem(key));
+			if (!previous?.expiresAt || previous.expiresAt <= Date.now()) localStorage.removeItem(key);
+		}
+		localStorage.setItem(`${prefix}${flow.state}`, raw);
+	} catch {
+		sessionStorage.setItem(storageKey('oauth-flow'), raw);
+	}
+}
+
+function takeFlow(state: string): OAuthFlow | null {
+	const sharedKey = storageKey(`oauth-flow:${state}`);
+	try {
+		const raw = localStorage.getItem(sharedKey);
+		if (raw !== null) {
+			localStorage.removeItem(sharedKey);
+			const flow = parseFlow(raw);
+			return flow?.expiresAt && flow.expiresAt > Date.now() ? flow : null;
+		}
+	} catch {
+		// A browser may block shared storage but still allow tab-local storage.
+	}
+	const sessionKey = storageKey('oauth-flow');
+	const raw = sessionStorage.getItem(sessionKey);
+	sessionStorage.removeItem(sessionKey);
+	const flow = parseFlow(raw);
+	return flow?.expiresAt && flow.expiresAt <= Date.now() ? null : flow;
+}
+
+const exchangeErrors: Record<string, string> = {
+	incorrect_client_credentials: 'GitHub rejected the forum’s app credentials. The forum administrator needs to update them.',
+	redirect_uri_mismatch: 'GitHub rejected the forum’s callback URL. The forum administrator needs to update it.',
+	bad_verification_code: 'GitHub could not verify this sign-in request. Start a fresh sign-in.',
+	bad_code_verifier: 'GitHub could not verify this sign-in request. Start a fresh sign-in.',
+	unverified_user_email: 'Verify your email address on GitHub, then sign in again.',
+	sign_in_unavailable: 'GitHub sign-in is temporarily unavailable.',
+	github_unreachable: 'The forum’s sign-in service could not connect to GitHub. Try again.',
+	github_http_error: 'GitHub rejected the forum’s sign-in request. Try again.',
+	github_invalid_response: 'GitHub returned an unexpected sign-in response. Try again.'
+};
 
 function base64Url(bytes: Uint8Array): string {
 	return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -101,9 +157,10 @@ class Auth {
 			state,
 			codeVerifier,
 			redirectUri: callback.href,
-			returnPath: forumReturnPath(returnTo, callback)
+			returnPath: forumReturnPath(returnTo, callback),
+			expiresAt: Date.now() + OAUTH_FLOW_LIFETIME_MS
 		};
-		sessionStorage.setItem(storageKey('oauth-flow'), JSON.stringify(flow));
+		rememberFlow(flow);
 
 		const url = new URL('https://github.com/login/oauth/authorize');
 		url.search = new URLSearchParams({
@@ -118,18 +175,10 @@ class Auth {
 
 	/** Complete the one-time flow and return to the discussion that initiated it. */
 	async completeOAuth(code: string | null, state: string | null): Promise<string> {
-		const key = storageKey('oauth-flow');
-		const stored = sessionStorage.getItem(key);
-		sessionStorage.removeItem(key);
 		if (!this.oauthAvailable) throw new Error('GitHub sign-in is unavailable.');
 		if (!code || !state) throw new Error('GitHub sign-in was canceled or expired. Please try again.');
 
-		let flow: OAuthFlow | null;
-		try {
-			flow = JSON.parse(stored ?? 'null') as OAuthFlow | null;
-		} catch {
-			throw new Error('GitHub sign-in state is invalid. Please try again.');
-		}
+		const flow = takeFlow(state);
 		const callback = `${location.origin}${location.pathname}`;
 		if (
 			flow?.state !== state ||
@@ -151,7 +200,12 @@ class Auth {
 					redirect_uri: callback
 				})
 			});
-			if (!res.ok) throw new Error('GitHub sign-in could not be completed. Please try again.');
+			if (!res.ok) {
+				const failure = await res.json().catch(() => null) as { error?: string } | null;
+				const key = failure?.error;
+				const message = key && Object.hasOwn(exchangeErrors, key) ? exchangeErrors[key] : null;
+				throw new Error(message ?? 'GitHub sign-in could not be completed. Please try again.');
+			}
 			const data = (await res.json()) as { access_token?: string };
 			if (!data.access_token) throw new Error('GitHub returned no access token. Please try again.');
 			await this.setSession(data.access_token, 'oauth', request);

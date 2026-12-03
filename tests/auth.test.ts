@@ -39,6 +39,12 @@ function storeFlow(overrides: Record<string, unknown> = {}) {
 	}));
 }
 
+function storeSharedFlow(overrides: Record<string, unknown> = {}) {
+	storeFlow({ expiresAt: Date.now() + 60_000, ...overrides });
+	localStorage.setItem(`${flowKey}:state`, sessionStorage.getItem(flowKey)!);
+	sessionStorage.removeItem(flowKey);
+}
+
 function mockExchange() {
 	fetchMock
 		.mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'ghu_fake' }) })
@@ -190,13 +196,77 @@ describe('GitHub App sign-in', () => {
 		configureOAuth();
 		history.replaceState({}, '', '/community/d/447?q=atoms3r#reply');
 		await auth.beginOAuth(callback());
-		const flow = JSON.parse(sessionStorage.getItem(flowKey)!);
+		const key = Object.keys(localStorage).find((key) => key.startsWith(`${flowKey}:`))!;
+		const flow = JSON.parse(localStorage.getItem(key)!);
 		expect(flow.state).toMatch(/^[a-zA-Z0-9_-]{43}$/);
 		expect(flow.codeVerifier).toMatch(/^[a-zA-Z0-9_-]{43}$/);
 		expect(flow.codeVerifier).not.toBe(flow.state);
 		expect(flow.redirectUri).toBe(callback());
 		expect(flow.returnPath).toBe('/community/d/447?q=atoms3r#reply');
+		expect(flow.expiresAt).toBeGreaterThan(Date.now());
+		expect(sessionStorage.getItem(flowKey)).toBeNull();
 		expect(sessionStorage.getItem(oauthTokenKey)).toBeNull();
+	});
+
+	it('retires expired or damaged shared requests and keeps other active tabs’ requests', async () => {
+		configureOAuth();
+		localStorage.setItem('other', 'keep');
+		localStorage.setItem(`${flowKey}:expired`, JSON.stringify({ expiresAt: Date.now() - 1 }));
+		localStorage.setItem(`${flowKey}:damaged`, 'broken');
+		localStorage.setItem(`${flowKey}:another-tab`, JSON.stringify({ expiresAt: Date.now() + 60_000 }));
+		await auth.beginOAuth(callback());
+		expect(localStorage.getItem(`${flowKey}:expired`)).toBeNull();
+		expect(localStorage.getItem(`${flowKey}:damaged`)).toBeNull();
+		expect(localStorage.getItem(`${flowKey}:another-tab`)).not.toBeNull();
+		expect(localStorage.getItem('other')).toBe('keep');
+	});
+
+	it('completes a matching shared request in a new tab and leaves other states alone', async () => {
+		configureOAuth();
+		storeSharedFlow();
+		mockExchange();
+		await expect(auth.completeOAuth('code', 'unrelated')).rejects.toThrow('state is invalid');
+		expect(localStorage.getItem(`${flowKey}:state`)).not.toBeNull();
+		await expect(auth.completeOAuth('code', 'state')).resolves.toBe('/community/d/447?q=atoms3r#reply');
+		expect(localStorage.getItem(`${flowKey}:state`)).toBeNull();
+		expect(localStorage.getItem(oauthTokenKey)).toBeNull();
+		expect(sessionStorage.getItem(oauthTokenKey)).toBe('ghu_fake');
+		await expect(auth.completeOAuth('code', 'state')).rejects.toThrow('state is invalid');
+	});
+
+	it('rejects expired shared and tab-local requests', async () => {
+		configureOAuth();
+		storeSharedFlow({ expiresAt: Date.now() - 1 });
+		await expect(auth.completeOAuth('code', 'state')).rejects.toThrow('state is invalid');
+		storeSharedFlow({ expiresAt: undefined });
+		await expect(auth.completeOAuth('code', 'state')).rejects.toThrow('state is invalid');
+		storeFlow({ expiresAt: Date.now() - 1 });
+		await expect(auth.completeOAuth('code', 'state')).rejects.toThrow('state is invalid');
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('uses tab-local storage when the browser blocks shared storage', async () => {
+		configureOAuth();
+		const read = Storage.prototype.getItem;
+		const write = Storage.prototype.setItem;
+		const readSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key) {
+			if (this === localStorage) throw new Error('blocked');
+			return read.call(this, key);
+		});
+		const writeSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+			if (this === localStorage) throw new Error('blocked');
+			write.call(this, key, value);
+		});
+		try {
+			await auth.beginOAuth(callback());
+			const flow = JSON.parse(sessionStorage.getItem(flowKey)!);
+			history.replaceState({}, '', '/community/auth/callback');
+			mockExchange();
+			await expect(auth.completeOAuth('code', flow.state)).resolves.toBe('/community/');
+		} finally {
+			readSpy.mockRestore();
+			writeSpy.mockRestore();
+		}
 	});
 
 	it('does not start a redirect after a sign-out interrupted state generation', async () => {
@@ -231,13 +301,23 @@ describe('GitHub App sign-in', () => {
 	it('reports HTTP failures and empty OAuth responses', async () => {
 		configureOAuth();
 		storeFlow();
-		fetchMock.mockResolvedValueOnce({ ok: false });
+		fetchMock.mockResolvedValueOnce({ ok: false, json: async () => { throw new Error('not JSON'); } });
 		await expect(auth.completeOAuth('code', 'state')).rejects.toThrow('could not be completed');
 		storeFlow();
 		fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({}) });
 		await expect(auth.completeOAuth('code', 'state')).rejects.toThrow('no access token');
 		expect(sessionStorage.getItem(oauthTokenKey)).toBeNull();
 		expect(auth.loading).toBe(false);
+	});
+
+	it('explains known exchange errors and hides unrecognized details', async () => {
+		configureOAuth();
+		storeFlow();
+		fetchMock.mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'incorrect_client_credentials' }) });
+		await expect(auth.completeOAuth('code', 'state')).rejects.toThrow('app credentials');
+		storeFlow();
+		fetchMock.mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'arbitrary response' }) });
+		await expect(auth.completeOAuth('code', 'state')).rejects.toThrow('could not be completed');
 	});
 
 	it('does not use a token exchange that finishes after sign-out', async () => {

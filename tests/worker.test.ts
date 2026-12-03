@@ -85,27 +85,42 @@ describe('GitHub App token exchange', () => {
 		expect(res.headers.get('Cache-Control')).toBe('no-store');
 		const [url, options] = fetchMock.mock.calls[0];
 		expect(url).toBe('https://github.com/login/oauth/access_token');
-		expect(options.redirect).toBe('error');
-		expect(Object.fromEntries(options.body)).toEqual({
+		expect(options.redirect).toBe('manual');
+		expect(options.headers['Content-Type']).toBe('application/x-www-form-urlencoded');
+		expect(Object.fromEntries(new URLSearchParams(options.body))).toEqual({
 			...payload, client_id: 'cid', client_secret: 'secret'
 		});
 	});
 
 	it('reports transport, HTTP, and upstream parsing errors without exposing details', async () => {
-		fetchMock.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ ok: false })
+		fetchMock.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ ok: false, status: 403 })
 			.mockResolvedValueOnce({ ok: true, json: async () => { throw new Error('bad payload'); } });
-		for (let attempt = 0; attempt < 3; attempt++) {
+		for (const expected of [
+			{ error: 'github_unreachable' },
+			{ error: 'github_http_error', upstream_status: 403 },
+			{ error: 'github_invalid_response' }
+		]) {
 			const res = await worker.fetch(req({ origin }), env);
 			expect(res.status).toBe(502);
-			expect(await res.json()).toEqual({ error: 'github_unreachable' });
+			expect(await res.json()).toEqual(expected);
 		}
 	});
 
-	it.each([null, { error: 'bad_verification_code' }, { access_token: '' }])
+	it.each([null, { error: 'unexpected', error_description: 'hidden' }, { access_token: '' }])
 		('does not return data from a rejected code exchange', async (data) => {
 			fetchMock.mockResolvedValue({ ok: true, json: async () => data });
 			const res = await worker.fetch(req({ origin }), env);
 			expect(res.status).toBe(400);
 			expect(await res.json()).toEqual({ error: 'exchange_failed' });
 		});
+
+	it('returns known provider errors without forwarding provider details', async () => {
+		fetchMock.mockResolvedValue({
+			ok: true,
+			json: async () => ({ error: 'bad_verification_code', error_description: 'hidden' })
+		});
+		const res = await worker.fetch(req({ origin }), env);
+		expect(res.status).toBe(400);
+		expect(await res.json()).toEqual({ error: 'bad_verification_code' });
+	});
 });

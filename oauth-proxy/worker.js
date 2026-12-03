@@ -4,6 +4,14 @@
  *
  * @typedef {{ GITHUB_CLIENT_ID: string, GITHUB_CLIENT_SECRET: string, GITHUB_REDIRECT_URI: string }} Env
  */
+const oauthErrors = new Set([
+	'incorrect_client_credentials',
+	'redirect_uri_mismatch',
+	'bad_verification_code',
+	'bad_code_verifier',
+	'unverified_user_email'
+]);
+
 export default {
 	/**
 	 * @param {Request} request
@@ -52,27 +60,35 @@ export default {
 			return json({ error: 'invalid_exchange' }, 400);
 		}
 
+		const form = new URLSearchParams({
+			client_id: env.GITHUB_CLIENT_ID,
+			client_secret: env.GITHUB_CLIENT_SECRET,
+			code: input.code,
+			code_verifier: input.code_verifier,
+			redirect_uri: callback.href
+		}).toString();
+		let response;
 		try {
-			const response = await fetch('https://github.com/login/oauth/access_token', {
+			response = await fetch('https://github.com/login/oauth/access_token', {
 				method: 'POST',
-				headers: { Accept: 'application/json' },
-				redirect: 'error',
-				body: new URLSearchParams({
-					client_id: env.GITHUB_CLIENT_ID,
-					client_secret: env.GITHUB_CLIENT_SECRET,
-					code: input.code,
-					code_verifier: input.code_verifier,
-					redirect_uri: callback.href
-				})
+				headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+				redirect: 'manual',
+				body: form
 			});
-			if (!response.ok) return json({ error: 'github_unreachable' }, 502);
-			const data = await response.json();
-			if (typeof data?.access_token !== 'string' || !data.access_token) {
-				return json({ error: 'exchange_failed' }, 400);
-			}
-			return json({ access_token: data.access_token }, 200);
 		} catch {
 			return json({ error: 'github_unreachable' }, 502);
 		}
+		if (!response.ok) return json({ error: 'github_http_error', upstream_status: response.status }, 502);
+
+		let data;
+		try {
+			data = await response.json();
+		} catch {
+			return json({ error: 'github_invalid_response' }, 502);
+		}
+		if (typeof data?.access_token === 'string' && data.access_token) {
+			return json({ access_token: data.access_token }, 200);
+		}
+		return json({ error: oauthErrors.has(data?.error) ? data.error : 'exchange_failed' }, 400);
 	}
 };
