@@ -23,7 +23,9 @@ export const projectHomeUrl = 'https://bareboat-necessities.github.io/';
 export const siteLogoUrl = `${projectHomeUrl}images/bareboat-necessities-logo.svg`;
 
 export function githubNewDiscussionUrl(category?: string): string {
-	const url = new URL(`${githubForumUrl}/new`);
-	if (category) url.searchParams.set('category', category);
+	const { owner, name } = forumConfig.repo;
+	const url = new URL(`https://github.com/${owner}/${name}/discussions/new`);
+	if (!category) return `${url.href}/choose`;
+	url.searchParams.set('category', category);
 	return url.href;
 }

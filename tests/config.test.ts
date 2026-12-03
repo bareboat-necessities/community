@@ -23,9 +23,11 @@ describe('resolved config', () => {
 		expect(themeCss).toContain('.dark{--fd-background:');
 	});
 
-	it('links to the GitHub discussion form with an optional category', () => {
-		const expected = 'https://github.com/orgs/bareboat-necessities/discussions/new';
-		expect(githubNewDiscussionUrl()).toBe(expected);
+	it('opens the GitHub category chooser or preselects a known category', () => {
+		const expected = 'https://github.com/bareboat-necessities/lysmarine_gen/discussions/new';
+		expect(githubNewDiscussionUrl()).toBe(`${expected}/choose`);
+		expect(githubNewDiscussionUrl('general')).toBe(`${expected}?category=general`);
 		expect(githubNewDiscussionUrl('q-a')).toBe(`${expected}?category=q-a`);
+		expect(githubNewDiscussionUrl('polls')).toBe(`${expected}?category=polls`);
 	});
 });
