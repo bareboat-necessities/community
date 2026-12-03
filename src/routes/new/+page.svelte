@@ -16,6 +16,7 @@
 	let sectionChoice = $state('');
 	let topicChoice = $state<string | null>(null);
 	let posting = $state(false);
+	let uploading = $state(false);
 	let published = $state<number | null>(null);
 	let error = $state<string | null>(null);
 
@@ -53,7 +54,7 @@
 
 	async function publish(event: SubmitEvent) {
 		event.preventDefault();
-		if (!auth.signedIn || posting || published !== null || !title.trim() || !body.trim()) return;
+		if (!auth.signedIn || posting || uploading || published !== null || !title.trim() || !body.trim()) return;
 		if (!categoryId || !sectionCategories.some((category) => category.id === categoryId)) return;
 		posting = true;
 		error = null;
@@ -127,13 +128,13 @@
 				<label for="discussion-title" class="mb-1 block text-sm font-medium">Title</label>
 				<input id="discussion-title" bind:value={title} required maxlength="256" class="w-full rounded-lg border border-fd-border bg-fd-card px-3 py-2" />
 			</div>
-			<MarkdownEditor bind:value={body} label="Discussion body" rows={12} placeholder="Write your discussion…" />
+			<MarkdownEditor bind:value={body} bind:uploading uploadDisabled={posting} label="Discussion body" rows={12} placeholder="Write your discussion…" />
 			{#if error}
 				<p role="alert" class="rounded-lg border border-red-500/30 p-3 text-sm text-red-600 dark:text-red-400">{error}</p>
 			{/if}
 			<div class="flex flex-wrap items-center justify-end gap-3">
 				<a href={resolve('/')} class="rounded-lg px-3 py-2 text-sm text-fd-muted-foreground hover:bg-fd-accent">Cancel</a>
-				<button type="submit" disabled={posting || !categoryId || !title.trim() || !body.trim()} class="rounded-lg bg-fd-primary px-4 py-2 text-sm font-semibold text-fd-primary-foreground hover:opacity-90 disabled:opacity-50">
+				<button type="submit" disabled={posting || uploading || !categoryId || !title.trim() || !body.trim()} class="rounded-lg bg-fd-primary px-4 py-2 text-sm font-semibold text-fd-primary-foreground hover:opacity-90 disabled:opacity-50">
 					{posting ? 'Publishing…' : 'Publish discussion'}
 				</button>
 			</div>

@@ -26,7 +26,7 @@ In ChatGPT Sites, open **Bareboat Necessities Community Sign-In**, go to **Setti
 | `GITHUB_CLIENT_SECRET` | A client secret generated on the GitHub App's General tab. Mark this as a secret. |
 | `GITHUB_REDIRECT_URI` | `https://bareboat-necessities.github.io/community/auth/callback` |
 
-Redeploy the endpoint to apply runtime changes. `GET /health` returns 200 and `{"ready":true}` when all three runtime values are present.
+Redeploy the endpoint to apply runtime changes. `GET /health` reports `ready: true` when all three runtime values are present and `attachmentsReady: true` when attachment storage is also available.
 
 Set these GitHub Actions repository **variables** in `bareboat-necessities/community` and run **Deploy community site**.
 
@@ -37,4 +37,10 @@ Set these GitHub Actions repository **variables** in `bareboat-necessities/commu
 
 If the variables are unset, visitors can browse the archive and use the GitHub links to post. The GitHub API does not accept poll options when creating a discussion, so the Polls topic uses GitHub's poll composer.
 
-For a local build, set `VITE_GITHUB_APP_CLIENT_ID` and `VITE_GITHUB_OAUTH_PROXY_URL` to test values and use a matching local callback. Use mocked GitHub responses for automated tests.
+## Enable attachment uploads
+
+Bind a durable Cloudflare R2 bucket to the Worker as `BUCKET`. In Sites, set `"r2": "BUCKET"` in `.openai/hosting.json` to provision the binding. The forum enables uploads with the Bareboat Necessities managed endpoint. Other deployments can set `auth.oauth.attachmentUrl` in `forum.config.ts` to their HTTPS `/attachments` endpoint once it reports `attachmentsReady: true`.
+
+The worker verifies each upload using the visitor's GitHub App user token. Attachment URLs are public so images and file links work in both the forum and GitHub Discussions. The editor supports PNG, JPEG, GIF, WebP, PDF, ZIP, TXT, LOG, CSV, and GPX files up to 10 MiB each.
+
+For a local build, set `VITE_GITHUB_APP_CLIENT_ID` and `VITE_GITHUB_OAUTH_PROXY_URL` to test values and use a matching local callback. Set `VITE_DISCUSSIONS_ATTACHMENT_URL` to exercise the upload control against a test endpoint. Use mocked GitHub and storage responses for automated tests.

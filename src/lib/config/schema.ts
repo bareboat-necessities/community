@@ -68,6 +68,8 @@ export interface ForumConfig {
 		oauth: {
 			clientId: string;
 			proxyUrl: string;
+			/** Optional HTTPS endpoint for public forum attachments. */
+			attachmentUrl: string;
 		};
 	};
 	admins: {
@@ -212,7 +214,7 @@ export const defaultConfig: ForumConfig = {
 	nav: [],
 	auth: {
 		allowToken: true,
-		oauth: { clientId: '', proxyUrl: '' }
+		oauth: { clientId: '', proxyUrl: '', attachmentUrl: '' }
 	},
 	admins: {
 		logins: [],

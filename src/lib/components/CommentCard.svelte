@@ -28,6 +28,7 @@
 	let replying = $state(false);
 	let replyBody = $state('');
 	let busy = $state(false);
+	let uploading = $state(false);
 	let error = $state<string | null>(null);
 	const githubCommentUrl = $derived(
 		githubThreadUrl && `${githubThreadUrl}${comment.url?.match(/#discussioncomment-\d+$/)?.[0] ?? ''}`
@@ -47,7 +48,7 @@
 
 	async function submitReply(e: SubmitEvent) {
 		e.preventDefault();
-		if (busy || locked || !auth.signedIn || !replyBody.trim()) return;
+		if (busy || uploading || locked || !auth.signedIn || !replyBody.trim()) return;
 		const token = auth.token;
 		const publishReply = onposted;
 		busy = true;
@@ -162,7 +163,7 @@
 
 			{#if replying}
 				<form onsubmit={submitReply} class="pt-1">
-					<MarkdownEditor bind:value={replyBody} label="Reply" rows={3} placeholder="Write a reply…" />
+					<MarkdownEditor bind:value={replyBody} bind:uploading uploadDisabled={busy || locked} label="Reply" rows={3} placeholder="Write a reply…" />
 					{#if error}<p role="alert" class="mt-2 text-sm text-red-500">{error}</p>{/if}
 					<div class="mt-2 flex justify-end gap-2">
 						<button
@@ -175,7 +176,7 @@
 						</button>
 						<button
 							type="submit"
-							disabled={busy || !replyBody.trim()}
+							disabled={busy || uploading || !replyBody.trim()}
 							class="rounded-lg bg-fd-primary px-3 py-1.5 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
 						>
 							{busy ? 'Posting…' : 'Post reply'}

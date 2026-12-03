@@ -15,7 +15,7 @@ describe('resolved config', () => {
 		expect(configIncomplete).toBe(false);
 		expect(forumConfig.archive).toEqual({ enabled: true, dataBranch: 'discussion-archive' });
 		expect(forumConfig.auth.allowToken).toBe(false);
-		expect(forumConfig.auth.oauth).toEqual({ clientId: '', proxyUrl: '' });
+		expect(forumConfig.auth.oauth).toEqual({ clientId: '', proxyUrl: '', attachmentUrl: '' });
 	});
 
 	it('compiles both theme overrides', () => {

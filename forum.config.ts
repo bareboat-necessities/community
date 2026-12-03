@@ -1,5 +1,8 @@
 import { defineForumConfig } from './src/lib/config/schema';
 
+const forumService = 'https://bbn-community-sign-in.chic-owlet-8340.chatgpt.site';
+const proxyUrl = import.meta.env.VITE_GITHUB_OAUTH_PROXY_URL ?? '';
+
 export default defineForumConfig({
 	site: {
 		name: 'Bareboat Necessities Community',
@@ -18,7 +21,9 @@ export default defineForumConfig({
 		allowToken: false,
 		oauth: {
 			clientId: import.meta.env.VITE_GITHUB_APP_CLIENT_ID ?? '',
-			proxyUrl: import.meta.env.VITE_GITHUB_OAUTH_PROXY_URL ?? ''
+			proxyUrl,
+			attachmentUrl: import.meta.env.VITE_DISCUSSIONS_ATTACHMENT_URL ??
+				(proxyUrl === `${forumService}/exchange` ? `${forumService}/attachments` : '')
 		}
 	},
 	content: {

@@ -32,6 +32,7 @@
 
 	let commentBody = $state('');
 	let posting = $state(false);
+	let commentUploading = $state(false);
 	let postError = $state<string | null>(null);
 	let upvoteBusy = $state(false);
 	let viewRevision = 0;
@@ -54,6 +55,7 @@
 	let editCategoryId = $state('');
 	let editBody = $state('');
 	let editBusy = $state(false);
+	let editUploading = $state(false);
 	let editError = $state<string | null>(null);
 
 	function startEdit() {
@@ -67,7 +69,7 @@
 
 	async function saveEdit(e: SubmitEvent) {
 		e.preventDefault();
-		if (!discussion || !editTitle.trim() || !editBody.trim()) return;
+		if (!discussion || editBusy || editUploading || !editTitle.trim() || !editBody.trim()) return;
 		editBusy = true;
 		editError = null;
 		try {
@@ -160,7 +162,7 @@
 
 	async function submitComment(e: SubmitEvent) {
 		e.preventDefault();
-		if (!auth.signedIn || !discussion || discussion.locked || posting || !commentBody.trim()) return;
+		if (!auth.signedIn || !discussion || discussion.locked || posting || commentUploading || !commentBody.trim()) return;
 		const token = auth.token;
 		const revision = viewRevision;
 		posting = true;
@@ -369,7 +371,7 @@
 				</div>
 				<div>
 					<span class="mb-1 block text-sm font-medium">Body</span>
-					<MarkdownEditor bind:value={editBody} rows={10} />
+					<MarkdownEditor bind:value={editBody} bind:uploading={editUploading} uploadDisabled={editBusy} rows={10} />
 				</div>
 				{#if editError}
 					<p class="rounded-xl border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-500">{editError}</p>
@@ -384,7 +386,7 @@
 					</button>
 					<button
 						type="submit"
-						disabled={editBusy || !editTitle.trim() || !editBody.trim()}
+						disabled={editBusy || editUploading || !editTitle.trim() || !editBody.trim()}
 						class="rounded-lg bg-fd-primary px-4 py-2 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
 					>
 						{editBusy ? 'Saving…' : 'Save changes'}
@@ -463,12 +465,12 @@
 			{:else}
 				<form onsubmit={submitComment} class="mt-6">
 					<h3 class="mb-2 text-sm font-medium">Add a comment</h3>
-					<MarkdownEditor bind:value={commentBody} label="Comment" />
+					<MarkdownEditor bind:value={commentBody} bind:uploading={commentUploading} uploadDisabled={posting} label="Comment" />
 					{#if postError}<p role="alert" class="mt-2 text-sm text-red-500">{postError}</p>{/if}
 					<div class="mt-3 flex justify-end">
 						<button
 							type="submit"
-							disabled={posting || !commentBody.trim()}
+							disabled={posting || commentUploading || !commentBody.trim()}
 							class="rounded-lg bg-fd-primary px-4 py-2 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
 						>
 							{posting ? 'Posting…' : 'Comment'}
