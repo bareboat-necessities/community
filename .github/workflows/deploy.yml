@@ -28,6 +28,8 @@ jobs:
       - name: Build Pages site
         env:
           BASE_PATH: /community
+          VITE_GITHUB_APP_CLIENT_ID: ${{ vars.DISCUSSIONS_APP_CLIENT_ID }}
+          VITE_GITHUB_OAUTH_PROXY_URL: ${{ vars.DISCUSSIONS_OAUTH_PROXY_URL }}
         run: npm run build
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'

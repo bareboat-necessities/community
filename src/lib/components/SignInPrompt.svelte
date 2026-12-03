@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { forumConfig } from '$lib/config';
 	import { ui } from '$lib/ui.svelte';
+
+	let { action = 'join the discussion' }: { action?: string } = $props();
 </script>
 
 <div
@@ -12,10 +13,9 @@
 		/>
 	</svg>
 	<div>
-		<h2 class="text-lg font-semibold">Sign in to browse {forumConfig.site.name}</h2>
+		<h2 class="text-lg font-semibold">Sign in to {action}</h2>
 		<p class="mx-auto mt-1 max-w-sm text-sm text-fd-muted-foreground">
-			This forum is powered by GitHub Discussions, and the GitHub API requires an authenticated
-			account to read and post.
+			Your posts appear under your GitHub account.
 		</p>
 	</div>
 	<button

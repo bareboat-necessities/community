@@ -117,10 +117,12 @@ export async function swr<T>(
 	fetcher: () => Promise<T>,
 	apply: (data: T, meta: { fromCache: boolean }) => void
 ): Promise<void> {
+	const requestScope = scope;
 	const cached = readCache<T>(key);
 	if (cached !== null) apply(cached, { fromCache: true });
 	try {
 		const fresh = await fetcher();
+		if (scope !== requestScope) return;
 		writeCache(key, fresh);
 		apply(fresh, { fromCache: false });
 	} catch (error) {

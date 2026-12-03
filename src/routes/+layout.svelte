@@ -2,8 +2,10 @@
 	import './layout.css';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { onMount, untrack } from 'svelte';
 	import Header from '$lib/components/Header.svelte';
 	import Sidebar from '$lib/components/Sidebar.svelte';
+	import SignInDialog from '$lib/components/SignInDialog.svelte';
 	import { forumConfig, githubForumUrl, projectHomeUrl, siteLogoUrl, themeCss } from '$lib/config';
 	import { auth } from '$lib/github/auth.svelte';
 	import { loadOverview, ui } from '$lib/ui.svelte';
@@ -11,9 +13,15 @@
 	let { children } = $props();
 	const home = $derived(page.route.id === '/');
 
+	onMount(() => { void auth.init(); });
+
 	$effect(() => {
-		auth.init();
-		loadOverview();
+		if (auth.loading) return;
+		const account = auth.viewer?.login;
+		untrack(() => {
+			if (!account) ui.signInOpen = false;
+			void loadOverview();
+		});
 	});
 </script>
 
@@ -29,6 +37,9 @@
 
 <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-fd-card focus:p-3">Skip to discussions</a>
 <Header />
+{#if auth.canSignIn}
+	<SignInDialog />
+{/if}
 
 <div class="mx-auto flex w-full max-w-[1240px] flex-1 gap-8 px-4 sm:px-6">
 	{#if !home && ui.categories.length}

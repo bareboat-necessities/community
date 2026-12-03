@@ -92,6 +92,30 @@ describe('loadOverview', () => {
 		await mod.loadOverview();
 		expect(getOverview).toHaveBeenLastCalledWith({ fresh: true });
 	});
+
+	it('ignores an obsolete live overview after the account changes', async () => {
+		const overview = { categories: cats, viewerPermission: 'ADMIN', discussions: feed, pinned: [] };
+		getOverview.mockImplementation(async () => {
+			mockAuth.viewer = { login: 'next' };
+			return overview;
+		});
+		await mod.loadOverview();
+		expect(mod.ui.categoriesLoaded).toBe(false);
+		expect(mod.ui.viewerPermission).toBe('READ');
+	});
+
+	it('reports a failed live overview and ignores a later failure after sign-out', async () => {
+		getOverview.mockRejectedValueOnce(new Error('offline'));
+		await mod.loadOverview();
+		expect(mod.ui.archiveError).toBe(true);
+
+		getOverview.mockImplementation(async () => {
+			mockAuth.viewer = null;
+			throw new Error('obsolete');
+		});
+		await mod.loadOverview();
+		expect(mod.ui.archiveError).toBe(false);
+	});
 });
 
 describe('isAdmin', () => {
@@ -215,6 +239,44 @@ describe('archive mode', () => {
 			expect(mod.ui.bootedFromArchive).toBe(false);
 			expect(mod.ui.viewerPermission).toBe('READ');
 			expect(mod.ui.categories).toEqual(cats);
+		});
+
+		it('drops an archive response if the reader signs in during the request', async () => {
+			fetchArchiveMeta.mockResolvedValue(meta);
+			fetchArchiveIndex.mockImplementation(async () => {
+				mockAuth.signedIn = true;
+				return index;
+			});
+			await mod.loadOverview();
+			expect(mod.ui.home).toBeNull();
+		});
+
+		it('keeps older discussions after sign-in while showing new live posts once', async () => {
+			mockAuth.signedIn = true;
+			mockConfig.content.topics.exclude = ['hidden'];
+			fetchArchiveIndex.mockResolvedValue({
+				...index,
+				discussions: [...index.discussions, { id: 'older', category: { slug: 'general' } }]
+			});
+			getOverview.mockResolvedValue({
+				categories: cats,
+				viewerPermission: 'READ',
+				discussions: { ...feed, nodes: [{ id: 'new' }, index.discussions[0]] },
+				pinned: []
+			});
+			await mod.loadOverview();
+			expect(mod.ui.home?.nodes.map((post) => post.id)).toEqual(['new', 'a1', 'older']);
+			expect(mod.ui.home?.totalCount).toBe(3);
+		});
+
+		it('skips live requests if the account signs out while loading the archives', async () => {
+			mockAuth.signedIn = true;
+			fetchArchiveIndex.mockImplementation(async () => {
+				mockAuth.signedIn = false;
+				return index;
+			});
+			await mod.loadOverview();
+			expect(getOverview).not.toHaveBeenCalled();
 		});
 	});
 });

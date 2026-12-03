@@ -6,29 +6,26 @@
 	import { auth } from '$lib/github/auth.svelte';
 
 	let error = $state<string | null>(null);
+	let started = false;
 
 	$effect(() => {
-		const code = page.url.searchParams.get('code');
-		const state = page.url.searchParams.get('state');
-		if (!code || !state) {
-			error = 'Missing OAuth parameters.';
-			return;
-		}
+		if (started) return;
+		started = true;
 		auth
-			.completeOAuth(code, state)
-			.then(() => goto(resolve('/'), { replaceState: true }))
+			.completeOAuth(page.url.searchParams.get('code'), page.url.searchParams.get('state'))
+			.then((returnPath) => goto(returnPath, { replaceState: true }))
 			.catch((err) => {
-				error = err instanceof Error ? err.message : 'Sign in failed.';
+				error = err instanceof Error ? err.message : 'GitHub sign-in failed.';
 			});
 	});
 </script>
 
 {#if error}
 	<div class="rounded-2xl border border-dashed border-fd-border py-16 text-center">
-		<p class="font-medium text-red-500">{error}</p>
+		<p role="alert" class="font-medium text-red-500">{error}</p>
 		<a href={resolve('/')} class="mt-2 inline-block text-sm text-fd-link hover:underline">Back to the forum</a>
 	</div>
 {:else}
 	<Loading />
-	<p class="text-center text-sm text-fd-muted-foreground">Completing sign in…</p>
+	<p class="text-center text-sm text-fd-muted-foreground">Completing GitHub sign-in…</p>
 {/if}

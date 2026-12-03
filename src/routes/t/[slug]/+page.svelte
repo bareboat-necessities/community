@@ -5,10 +5,12 @@
 	import Loading from '$lib/components/Loading.svelte';
 	import PinnedList from '$lib/components/PinnedList.svelte';
 	import { forumConfig, githubForumUrl, githubNewDiscussionUrl } from '$lib/config';
+	import { auth } from '$lib/github/auth.svelte';
 	import { loadOverview, ui } from '$lib/ui.svelte';
 
 	const slug = $derived(page.params.slug);
 	const category = $derived(ui.categories.find((item) => item.slug === slug));
+	const nativeComposer = $derived(auth.canSignIn && slug !== 'polls');
 	const pins = $derived(ui.pinned.filter((post) => post.category.slug === slug));
 	const pinnedIds = $derived(new Set(pins.map((post) => post.id)));
 	const discussions = $derived(
@@ -46,8 +48,8 @@
 				<p class="mt-1 text-fd-muted-foreground">{category.description}</p>
 			{/if}
 		</div>
-		<a href={githubNewDiscussionUrl(category.slug)} class="rounded-lg bg-fd-primary px-4 py-2 text-sm font-medium text-fd-primary-foreground hover:opacity-90">
-			New discussion on GitHub
+		<a href={nativeComposer ? `${resolve('/new')}?${new URLSearchParams({ topic: category.slug })}` : githubNewDiscussionUrl(category.slug)} class="rounded-lg bg-fd-primary px-4 py-2 text-sm font-medium text-fd-primary-foreground hover:opacity-90">
+			{nativeComposer ? 'New discussion' : 'New discussion on GitHub'}
 		</a>
 	</div>
 

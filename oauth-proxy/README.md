@@ -1,65 +1,40 @@
-# OAuth token-exchange proxy
+# GitHub App sign-in
 
-Enables the "Continue with GitHub" button on the forum. GitHub's token
-endpoint blocks browser CORS, so this ~50-line Cloudflare Worker swaps the
-OAuth `code` for an access token. It stores the client secret and returns
-`{ access_token }` — nothing else. Free-tier Workers are more than enough.
+The forum on GitHub Pages uses a public GitHub App to publish discussions and replies under each visitor's GitHub account. The HTTPS exchange service keeps the app's client secret and exchanges GitHub's one-time code and PKCE verifier for the visitor's token.
 
-## 1. Create a GitHub OAuth app
+## Register and install the GitHub App
 
-[github.com/settings/developers](https://github.com/settings/developers) → *New OAuth App*:
+Open the [prefilled organization registration form](https://github.com/organizations/bareboat-necessities/settings/apps/new?name=Bareboat%20Necessities%20Community%20Sign-In&url=https%3A%2F%2Fbareboat-necessities.github.io%2Fcommunity%2F&callback_urls%5B%5D=https%3A%2F%2Fbareboat-necessities.github.io%2Fcommunity%2Fauth%2Fcallback&public=true&webhook_active=false&discussions=write). Confirm these settings and create the app.
 
-- **Homepage URL**: `https://<user>.github.io/<repo>`
-- **Authorization callback URL**: `https://<user>.github.io/<repo>/auth/callback`
+| Setting | Value |
+| --- | --- |
+| Homepage | `https://bareboat-necessities.github.io/community/` |
+| User authorization callback | `https://bareboat-necessities.github.io/community/auth/callback` |
+| Where can this GitHub App be installed? | Any account |
+| Repository permissions | Discussions, read and write |
+| Webhooks | Disabled |
 
-Save the **Client ID** and generate a **Client Secret**.
+In **Install App**, select the Bareboat Necessities organization, choose **Only select repositories**, and install on `lysmarine_gen`.
 
-## 2. Deploy the Worker
+## Set up the HTTPS endpoint
 
-### Option A — wrangler CLI
+In ChatGPT Sites, open **Bareboat Necessities Community Sign-In**, go to **Settings**, and set these runtime values.
 
-```sh
-cd oauth-proxy
-# edit wrangler.toml: set ALLOWED_ORIGINS (CSV) and GITHUB_CLIENT_ID
-npx wrangler login
-npx wrangler deploy
-npx wrangler secret put GITHUB_CLIENT_SECRET   # paste the secret when prompted
-```
+| Key | Value |
+| --- | --- |
+| `GITHUB_CLIENT_ID` | The app's public Client ID |
+| `GITHUB_CLIENT_SECRET` | A client secret generated on the GitHub App's General tab. Mark this as a secret. |
+| `GITHUB_REDIRECT_URI` | `https://bareboat-necessities.github.io/community/auth/callback` |
 
-The deploy output prints your Worker URL, e.g.
-`https://discussion-kit-oauth.<account>.workers.dev`.
+Redeploy the endpoint to apply runtime changes. `GET /health` returns 200 and `{"ready":true}` when all three runtime values are present.
 
-### Option B — Cloudflare dashboard (no CLI)
+Set these GitHub Actions repository **variables** in `bareboat-necessities/community` and run **Deploy community site**.
 
-1. [dash.cloudflare.com](https://dash.cloudflare.com) → *Workers & Pages* → *Create Worker* → deploy the hello-world, then *Edit code* and paste `worker.js`.
-2. Under *Settings → Variables and Secrets* add:
-   - `ALLOWED_ORIGINS` (text) — comma-separated, e.g. `https://<user>.github.io,http://localhost:5173`
-   - `GITHUB_CLIENT_ID` (text)
-   - `GITHUB_CLIENT_SECRET` (**secret**)
-3. Deploy and note the `*.workers.dev` URL.
+| Variable | Value |
+| --- | --- |
+| `DISCUSSIONS_APP_CLIENT_ID` | The app's public Client ID |
+| `DISCUSSIONS_OAUTH_PROXY_URL` | The endpoint's HTTPS URL including `/exchange` |
 
-## 3. Point the forum at it
+If the variables are unset, visitors can browse the archive and use the GitHub links to post. The GitHub API does not accept poll options when creating a discussion, so the Polls topic uses GitHub's poll composer.
 
-In `forum.config.ts`:
-
-```ts
-auth: {
-	oauth: {
-		clientId: '<your client id>',
-		proxyUrl: 'https://discussion-kit-oauth.<account>.workers.dev'
-	}
-}
-```
-
-Push, let Pages redeploy, and the sign-in dialog now shows
-**Continue with GitHub** (token sign-in is automatically disabled once
-OAuth is configured).
-
-## Notes
-
-- The Worker rejects requests whose `Origin` isn't in `ALLOWED_ORIGINS`, so other
-  sites can't use your proxy. (This is CSRF protection, not a secret — the
-  forum also validates an OAuth `state` nonce client-side.)
-- For local dev, include `http://localhost:5173` in `ALLOWED_ORIGINS`.
-- Tokens are issued with the `public_repo` scope, which is what lets users
-  read and post to Discussions on public repositories.
+For a local build, set `VITE_GITHUB_APP_CLIENT_ID` and `VITE_GITHUB_OAUTH_PROXY_URL` to test values and use a matching local callback. Use mocked GitHub responses for automated tests.

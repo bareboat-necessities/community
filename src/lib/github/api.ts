@@ -35,23 +35,25 @@ async function gql<T>(
 		tolerateNotFound?: boolean;
 	} = {}
 ): Promise<T> {
-	if (!auth.token) {
+	const token = auth.token;
+	if (!token) {
 		throw new GitHubError('Sign in to browse the forum — GitHub Discussions requires an API token.', 401);
 	}
 	const res = await fetch('https://api.github.com/graphql', {
 		method: 'POST',
 		headers: {
-			Authorization: `Bearer ${auth.token}`,
+			Authorization: `Bearer ${token}`,
 			'Content-Type': 'application/json'
 		},
 		body: JSON.stringify({ query, variables })
 	});
 	if (res.status === 401) {
-		auth.signOut();
+		if (auth.token === token) auth.signOut();
 		throw new GitHubError('Your GitHub token is no longer valid — please sign in again.', 401);
 	}
 	if (!res.ok) throw new GitHubError(`GitHub API error (${res.status}).`, res.status);
 	const json = await res.json();
+	if (auth.token !== token) throw new GitHubError('Your GitHub sign-in changed. Please retry.');
 	if (json.errors?.length) {
 		const onlyNotFound = json.errors.every(
 			(e: { type?: string }) => e.type === 'NOT_FOUND'
@@ -69,7 +71,7 @@ const REACTIONS = `reactionGroups { content viewerHasReacted reactors { totalCou
 // the (potentially very large) field entirely when neither feature wants it.
 const LIST_NEEDS_BODY = forumConfig.content.listExcerpts || forumConfig.content.articles.enabled;
 const LIST_ITEM = `
-	id number title ${LIST_NEEDS_BODY ? 'body' : ''} createdAt upvoteCount
+	id number title ${LIST_NEEDS_BODY ? 'body' : ''} createdAt updatedAt upvoteCount
 	${ACTOR}
 	category { id name slug emojiHTML }
 	comments { totalCount }
@@ -101,6 +103,7 @@ export function stripMarker(body: string): string {
 
 let repoId: string | null = null;
 let overviewPromise: Promise<ForumOverview> | null = null;
+let overviewToken: string | null = null;
 
 export interface ForumOverview {
 	categories: Category[];
@@ -121,12 +124,13 @@ export interface ForumOverview {
  * `fresh: true` to force a revalidation.
  */
 export function getOverview(opts: { fresh?: boolean } = {}): Promise<ForumOverview> {
-	if (!overviewPromise || opts.fresh) {
-		overviewPromise = fetchOverview().catch((error) => {
-			// don't cache failures — the next call retries
-			overviewPromise = null;
+	if (!overviewPromise || overviewToken !== auth.token || opts.fresh) {
+		overviewToken = auth.token;
+		const request = fetchOverview().catch((error) => {
+			if (overviewPromise === request) overviewPromise = null;
 			throw error;
 		});
+		overviewPromise = request;
 	}
 	return overviewPromise;
 }
@@ -223,7 +227,7 @@ export async function getDiscussion(number: number): Promise<Discussion> {
 			repository(owner: $owner, name: $repo) {
 				discussion(number: $number) {
 					id number title body bodyHTML url createdAt lastEditedAt
-					upvoteCount viewerHasUpvoted locked
+					upvoteCount viewerHasUpvoted viewerCanUpdate viewerCanDelete locked
 					${ACTOR}
 					category { id name slug emojiHTML description isAnswerable }
 					${REACTIONS}
@@ -237,7 +241,7 @@ export async function getDiscussion(number: number): Promise<Discussion> {
 							replies(first: 100) {
 								totalCount
 								nodes {
-									id bodyHTML createdAt
+									id bodyHTML createdAt isAnswer
 									${ACTOR}
 									${REACTIONS}
 								}
@@ -259,12 +263,16 @@ export async function searchDiscussions(term: string): Promise<SearchResult> {
 		`query ($q: String!) {
 			search(query: $q, type: DISCUSSION, first: 25) {
 				discussionCount
-				nodes { ... on Discussion { ${LIST_ITEM} } }
+				nodes { ... on Discussion { ${LIST_ITEM} repository { nameWithOwner } } }
 			}
 		}`,
 		{ q }
 	);
-	return data.search;
+	const nodes = data.search.nodes.filter((discussion) => discussion.repository?.nameWithOwner === forumRepoName());
+	return {
+		discussionCount: nodes.length === data.search.nodes.length ? data.search.discussionCount : nodes.length,
+		nodes
+	};
 }
 
 /* -------------- */

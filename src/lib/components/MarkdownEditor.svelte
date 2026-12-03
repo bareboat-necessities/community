@@ -4,8 +4,9 @@
 	let {
 		value = $bindable(''),
 		placeholder = 'Write in Markdown…',
+		label = 'Markdown text',
 		rows = 6
-	}: { value?: string; placeholder?: string; rows?: number } = $props();
+	}: { value?: string; placeholder?: string; label?: string; rows?: number } = $props();
 
 	let tab = $state<'write' | 'preview'>('write');
 	let previewHTML = $state('');
@@ -53,6 +54,7 @@
 	{#if tab === 'write'}
 		<textarea
 			bind:value
+			aria-label={label}
 			{placeholder}
 			{rows}
 			class="block w-full resize-y bg-transparent p-3 font-mono text-sm outline-none placeholder:text-fd-muted-foreground"
