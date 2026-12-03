@@ -6,12 +6,15 @@
 	import { auth } from '$lib/github/auth.svelte';
 	import {
 		alertTypes,
-		basicFormats,
 		emojiGroups,
 		extraFormatGroups,
 		formatMarkdown,
-	type MarkdownFormat,
-	type MarkdownFormatOptions
+		pickerFormats,
+		primaryFormats,
+		secondaryFormats,
+		type basicFormats,
+		type MarkdownFormat,
+		type MarkdownFormatOptions
 	} from '$lib/markdown-editor';
 
 	let {
@@ -25,10 +28,12 @@
 
 	let textarea: HTMLTextAreaElement;
 	let tab = $state<'write' | 'preview'>('write');
-	let formatMenu = $state<'formats' | 'emoji' | 'alert' | null>(null);
+	type FormatMenu = 'formats' | (typeof pickerFormats)[number]['id'];
+	let formatMenu = $state<FormatMenu | null>(null);
 	let emojiQuery = $state('');
-	let moreButton: HTMLButtonElement;
-	let backButton = $state<HTMLButtonElement>();
+	let menuTrigger: HTMLButtonElement | undefined;
+	let closeButton = $state<HTMLButtonElement>();
+	let savedSelection: { draft: string; start: number; end: number } | undefined;
 	let preview = $state<{ draft: string; html: string } | null>(null);
 	let previewLoading = $state(false);
 	let previewError = $state(false);
@@ -39,6 +44,8 @@
 	let activeUpload: { token: string; controller: AbortController } | null = null;
 	const endpoint = attachmentEndpoint(forumConfig.auth.oauth.attachmentUrl);
 	const canAttach = $derived(Boolean(endpoint && auth.signedIn && auth.token));
+	const editorButton = 'rounded-md border border-fd-border bg-fd-card text-fd-foreground shadow-sm transition-colors hover:border-fd-primary/50 hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring disabled:opacity-50';
+	const toolbarButton = `${editorButton} inline-flex min-h-10 min-w-10 items-center justify-center gap-1 px-2 aria-expanded:border-fd-primary/60 aria-expanded:bg-fd-accent`;
 	const shortcutFormats: Record<string, MarkdownFormat | undefined> = { b: 'bold', i: 'italic', k: 'link' };
 	const shortcuts: Partial<Record<MarkdownFormat, string>> = {
 		bold: 'Control+B Meta+B',
@@ -115,8 +122,20 @@
 		void attach([...transfer.files]);
 	}
 
+	function editorSelection() {
+		const draft = textarea.value;
+		if (savedSelection?.draft === draft) return savedSelection;
+		return { draft, start: textarea.selectionStart, end: textarea.selectionEnd };
+	}
+
+	function clearSavedSelection() {
+		savedSelection = undefined;
+	}
+
 	function applyFormat(format: MarkdownFormat, options?: MarkdownFormatOptions) {
-		const edit = formatMarkdown(textarea.value, textarea.selectionStart, textarea.selectionEnd, format, options);
+		const { draft, start, end } = editorSelection();
+		const edit = formatMarkdown(draft, start, end, format, options);
+		clearSavedSelection();
 		formatMenu = null;
 		textarea.focus();
 		textarea.setSelectionRange(edit.replaceStart, edit.replaceEnd);
@@ -128,33 +147,40 @@
 		textarea.setSelectionRange(edit.start, edit.end);
 	}
 
-	async function chooseFormat(format: MarkdownFormat) {
-		if (format !== 'emoji' && format !== 'alert') {
-			applyFormat(format);
+	async function toggleFormatMenu(next: FormatMenu, trigger: HTMLButtonElement) {
+		if (formatMenu === next) {
+			closeFormatMenu();
 			return;
 		}
+		menuTrigger = trigger;
+		// Keep the editing range while the picker temporarily owns keyboard focus.
+		savedSelection = editorSelection();
 		emojiQuery = '';
-		formatMenu = format;
-		await tick();
-		backButton?.focus();
+		formatMenu = next;
+		if (next !== 'formats') {
+			await tick();
+			closeButton?.focus();
+		}
 	}
 
-	async function backToFormats() {
-		formatMenu = 'formats';
-		await tick();
-		moreButton.focus();
+	function closeFormatMenu() {
+		formatMenu = null;
+		menuTrigger?.focus();
 	}
 
 	function closeMenuOnEscape(event: KeyboardEvent) {
 		if (event.key !== 'Escape' || !formatMenu) return;
 		event.preventDefault();
 		event.stopPropagation();
-		formatMenu = null;
-		moreButton.focus();
+		closeFormatMenu();
 	}
 
 	function onEditorKeydown(event: KeyboardEvent) {
-		closeMenuOnEscape(event);
+		if (event.key === 'Escape' && formatMenu) {
+			closeMenuOnEscape(event);
+			return;
+		}
+		clearSavedSelection();
 		if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey || event.isComposing) return;
 		const format = shortcutFormats[event.key.toLowerCase()];
 		if (!format) return;
@@ -188,6 +214,21 @@
 	}
 </script>
 
+{#snippet formatButton(format: (typeof basicFormats)[number])}
+	<button
+		type="button"
+		aria-label={format.label}
+		aria-keyshortcuts={shortcuts[format.id]}
+		title={format.label}
+		class="{toolbarButton} {format.id === 'heading' || format.id === 'bold' ? 'font-sans text-lg font-black' : 'font-mono text-sm font-semibold'}"
+		class:italic={format.id === 'italic'}
+		class:line-through={format.id === 'strike'}
+		onpointerdown={(event) => event.preventDefault()}
+		onclick={() => applyFormat(format.id)}
+		onkeydown={closeMenuOnEscape}
+	>{format.symbol}</button>
+{/snippet}
+
 <div class="overflow-hidden rounded-xl border border-fd-border bg-fd-card">
 	<div class="flex items-stretch border-b border-fd-border bg-fd-muted/50 text-sm" role="group" aria-label="Editor mode">
 		<button
@@ -219,63 +260,91 @@
 	</div>
 
 	<div hidden={tab !== 'write'}>
-		<div class="flex flex-wrap items-center gap-x-0.5 border-b border-fd-border p-1" role="group" aria-label="Text formatting">
-			{#each basicFormats as format (format.id)}
+		<div class="border-b border-fd-border bg-fd-muted/40 p-2">
+			<div class="flex flex-wrap gap-1.5" role="group" aria-label="Text formatting">
+				{#each primaryFormats as format (format.id)}
+					{@render formatButton(format)}
+				{/each}
+				{#each pickerFormats as format (format.id)}
+					<button
+						type="button"
+						aria-expanded={formatMenu === format.id}
+						class="{toolbarButton} text-sm font-semibold"
+						onpointerdown={(event) => event.preventDefault()}
+						onclick={(event) => toggleFormatMenu(format.id, event.currentTarget)}
+						onkeydown={closeMenuOnEscape}
+					>{format.label}</button>
+				{/each}
+				{#if canAttach}
+					<input
+						bind:this={filePicker}
+						type="file"
+						aria-label="Files to attach"
+						hidden
+						multiple
+						accept={attachmentAccept}
+						onchange={(event) => {
+							const files = [...(event.currentTarget.files ?? [])];
+							event.currentTarget.value = '';
+							void attach(files);
+						}}
+					/>
+					<button
+						type="button"
+						disabled={uploading || uploadDisabled}
+						onclick={() => filePicker?.click()}
+						onkeydown={closeMenuOnEscape}
+						class="{toolbarButton} text-sm font-semibold"
+					>Attach files</button>
+				{/if}
+				{#each secondaryFormats as format (format.id)}
+					{@render formatButton(format)}
+				{/each}
 				<button
 					type="button"
-					aria-label={format.label}
-					aria-keyshortcuts={shortcuts[format.id]}
-					title={format.label}
-					class="min-h-10 min-w-10 rounded-md px-1.5 text-fd-foreground hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring {format.id === 'heading' || format.id === 'bold' ? 'font-sans text-lg font-black' : 'font-mono text-sm font-semibold'}"
-					class:italic={format.id === 'italic'}
-					class:line-through={format.id === 'strike'}
+					aria-label="More formatting"
+					aria-expanded={formatMenu === 'formats'}
+					class="{toolbarButton} text-sm font-semibold"
 					onpointerdown={(event) => event.preventDefault()}
-					onclick={() => applyFormat(format.id)}
+					onclick={(event) => toggleFormatMenu('formats', event.currentTarget)}
 					onkeydown={closeMenuOnEscape}
-				>{format.symbol}</button>
-			{/each}
-			<button
-				bind:this={moreButton}
-				type="button"
-				aria-label="More formatting"
-				aria-expanded={formatMenu !== null}
-				class="min-h-10 rounded-md px-2.5 text-sm font-semibold text-fd-foreground hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring aria-expanded:bg-fd-accent"
-				onpointerdown={(event) => event.preventDefault()}
-				onclick={() => (formatMenu = formatMenu ? null : 'formats')}
-				onkeydown={closeMenuOnEscape}
-			>More <span class="ml-0.5 text-xs" aria-hidden="true">▾</span></button>
+				>More <span class="text-xs" aria-hidden="true">▾</span></button>
+			</div>
+			{#if canAttach}
+				<p class="mt-1.5 text-xs text-fd-muted-foreground">Files are public on upload. Up to 10 MiB each.</p>
+			{/if}
 		</div>
 		{#if formatMenu}
-			<div class="border-b border-fd-border bg-fd-muted/40 p-2.5" role="group" aria-label="More formatting options">
+			<div class="border-b border-fd-border bg-fd-muted/40 p-2.5" role="group" aria-label={formatMenu === 'formats' ? 'More formatting options' : formatMenu === 'emoji' ? 'Choose emoji' : 'Choose alert'}>
 				{#if formatMenu === 'formats'}
 					<div class="grid items-start gap-2 sm:grid-cols-3">
 						{#each extraFormatGroups as group (group.title)}
 							<div class="min-w-0 rounded-lg border border-fd-border bg-fd-card p-1" role="group" aria-label={group.title}>
 								<p class="px-2 pt-1.5 pb-1 text-xs font-semibold text-fd-muted-foreground">{group.title}</p>
-								<div class="grid grid-cols-2 sm:grid-cols-1">
+								<div class="grid grid-cols-2 gap-1 sm:grid-cols-1">
 									{#each group.formats as format (format.id)}
 										<button
 											type="button"
-											class="min-h-10 rounded-md px-2 py-1.5 text-left text-sm leading-snug hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring"
+											class="{editorButton} min-h-10 px-2 py-1.5 text-left text-sm leading-snug"
 											onpointerdown={(event) => event.preventDefault()}
-											onclick={() => chooseFormat(format.id)}
+											onclick={() => applyFormat(format.id)}
 											onkeydown={closeMenuOnEscape}
-										>{format.label}{#if format.id === 'emoji' || format.id === 'alert'}<span class="ml-1 text-fd-muted-foreground" aria-hidden="true">›</span>{/if}</button>
+										>{format.label}</button>
 									{/each}
 								</div>
 							</div>
 						{/each}
 					</div>
 				{:else}
-					<div class="mb-2 flex flex-wrap items-center gap-2">
-						<button
-							bind:this={backButton}
-							type="button"
-							onclick={backToFormats}
-							onkeydown={closeMenuOnEscape}
-							class="min-h-9 rounded-md px-2 text-sm text-fd-link hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring"
-						>Back to formatting</button>
+					<div class="mb-2 flex flex-wrap items-center justify-between gap-2">
 						<p class="text-sm font-semibold">{formatMenu === 'emoji' ? 'Emoji' : 'Alert type'}</p>
+						<button
+							bind:this={closeButton}
+							type="button"
+							onclick={closeFormatMenu}
+							onkeydown={closeMenuOnEscape}
+							class="{editorButton} min-h-9 px-2.5 text-sm font-medium"
+						>Close picker</button>
 					</div>
 					{#if formatMenu === 'emoji'}
 						<input
@@ -292,13 +361,13 @@
 						<div class="max-h-64 overflow-y-auto rounded-lg bg-fd-card px-2 py-1" role="group" aria-label="Emoji picker">
 							{#each visibleEmoji as group (group.title)}
 								<p class="px-1 pt-2 pb-1 text-xs font-semibold text-fd-muted-foreground">{group.title}</p>
-								<div class="flex flex-wrap gap-0.5" role="group" aria-label={group.title}>
+								<div class="flex flex-wrap gap-1" role="group" aria-label={group.title}>
 									{#each group.emoji as emoji (emoji.shortcode)}
 										<button
 											type="button"
 											aria-label={emoji.name}
 											title={emoji.name}
-											class="size-10 rounded-md text-xl hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring"
+											class="{editorButton} size-10 text-xl"
 											onpointerdown={(event) => event.preventDefault()}
 											onclick={() => applyFormat('emoji', { emoji: emoji.shortcode })}
 											onkeydown={closeMenuOnEscape}
@@ -315,7 +384,7 @@
 								<button
 									type="button"
 									aria-label={alert.label}
-									class="rounded-lg border border-fd-border bg-fd-card px-3 py-2 text-left hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring"
+									class="{editorButton} px-3 py-2 text-left"
 									onpointerdown={(event) => event.preventDefault()}
 									onclick={() => applyFormat('alert', { alertType: alert.id })}
 									onkeydown={closeMenuOnEscape}
@@ -336,6 +405,8 @@
 			{placeholder}
 			{rows}
 			onkeydown={onEditorKeydown}
+			onpointerdown={clearSavedSelection}
+			oninput={clearSavedSelection}
 			onpaste={(event) => attachDroppedOrPasted(event, event.clipboardData)}
 			ondragover={(event) => {
 				if (canAttach && event.dataTransfer?.types.includes('Files')) event.preventDefault();
@@ -360,32 +431,8 @@
 			{/if}
 		</div>
 	{/if}
-	{#if canAttach && (tab === 'write' || uploadStatus || uploadErrors.length)}
+	{#if canAttach && (uploadStatus || uploadErrors.length)}
 		<div class="border-t border-fd-border px-3 py-2 text-sm">
-			{#if tab === 'write'}
-				<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-					<input
-						bind:this={filePicker}
-						type="file"
-						aria-label="Files to attach"
-						hidden
-						multiple
-						accept={attachmentAccept}
-						onchange={(event) => {
-							const files = [...(event.currentTarget.files ?? [])];
-							event.currentTarget.value = '';
-							void attach(files);
-						}}
-					/>
-					<button
-						type="button"
-						disabled={uploading || uploadDisabled}
-						onclick={() => filePicker?.click()}
-						class="min-h-10 rounded-md border border-fd-border px-2.5 font-medium hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring disabled:opacity-50"
-					>Attach files</button>
-					<p class="text-xs text-fd-muted-foreground">Files are public on upload. Up to 10 MiB each.</p>
-				</div>
-			{/if}
 			{#if uploadStatus}<p role="status" class="mt-1 text-xs text-fd-muted-foreground">{uploadStatus}</p>{/if}
 			{#if uploadErrors.length}
 				<ul role="alert" class="mt-1 space-y-1 break-words text-xs text-red-600 dark:text-red-400">

@@ -1,23 +1,31 @@
-export const basicFormats = [
-	{ id: 'heading', label: 'Heading', symbol: 'H' },
+export const primaryFormats = [
 	{ id: 'bold', label: 'Bold', symbol: 'B' },
 	{ id: 'italic', label: 'Italic', symbol: 'I' },
-	{ id: 'strike', label: 'Strikethrough', symbol: 'S' },
+	{ id: 'heading', label: 'Heading', symbol: 'H' },
+	{ id: 'link', label: 'Link', symbol: 'Link' }
+] as const;
+
+export const secondaryFormats = [
+	{ id: 'bulletList', label: 'Bulleted list', symbol: '• List' },
+	{ id: 'numberedList', label: 'Numbered list', symbol: '1. List' },
+	{ id: 'taskList', label: 'Task list', symbol: '☐ Task' },
 	{ id: 'quote', label: 'Quote', symbol: '❯' },
 	{ id: 'code', label: 'Inline code', symbol: '`…`' },
 	{ id: 'codeBlock', label: 'Code block', symbol: '{ }' },
-	{ id: 'link', label: 'Link', symbol: 'Link' },
-	{ id: 'bulletList', label: 'Bulleted list', symbol: '• List' },
-	{ id: 'numberedList', label: 'Numbered list', symbol: '1. List' },
-	{ id: 'taskList', label: 'Task list', symbol: '☐ Task' }
+	{ id: 'strike', label: 'Strikethrough', symbol: 'S' }
+] as const;
+
+export const basicFormats = [...primaryFormats, ...secondaryFormats] as const;
+
+export const pickerFormats = [
+	{ id: 'emoji', label: 'Emoji' },
+	{ id: 'alert', label: 'Alert' }
 ] as const;
 
 export const extraFormatGroups = [
 	{
 		title: 'Content',
 		formats: [
-			{ id: 'emoji', label: 'Emoji', symbol: '☺' },
-			{ id: 'alert', label: 'Alert', symbol: 'Alert' },
 			{ id: 'table', label: 'Table', symbol: 'Table' },
 			{ id: 'image', label: 'Image URL', symbol: 'Image' },
 			{ id: 'details', label: 'Collapsed section', symbol: 'Details' },
@@ -47,7 +55,7 @@ export const extraFormatGroups = [
 ] as const;
 
 type ExtraFormat = (typeof extraFormatGroups)[number]['formats'][number];
-export const extraFormats = extraFormatGroups.flatMap<ExtraFormat>(({ formats }) => formats);
+export const extraFormats = [...pickerFormats, ...extraFormatGroups.flatMap<ExtraFormat>(({ formats }) => formats)];
 export type MarkdownFormat = (typeof basicFormats)[number]['id'] | (typeof extraFormats)[number]['id'];
 
 export const alertTypes = [
