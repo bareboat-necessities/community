@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { tick, untrack } from 'svelte';
 	import { swr, writeCache } from '$lib/cache';
 	import CommentCard from '$lib/components/CommentCard.svelte';
@@ -34,6 +34,7 @@
 	let discussion = $state<Discussion | null>(null);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let verifiedForModeration = $state(false);
 
 	let commentBody = $state('');
 	let posting = $state(false);
@@ -49,6 +50,7 @@
 		return /^[1-9]\d*$/.test(param) && Number.isSafeInteger(value) ? value : null;
 	});
 	const article = $derived(discussion ? isArticle(discussion.body) : false);
+	const canModerate = $derived(auth.signedIn && verifiedForModeration && !loading && !navigating.to && number !== null && discussion?.number === number);
 	const githubThreadUrl = $derived(number === null ? githubForumUrl : `${githubForumUrl}/${number}`);
 
 	const reportUrl = $derived(
@@ -99,15 +101,16 @@
 		}
 	}
 
-	async function removeDiscussion() {
+	async function removeDiscussion(id: string) {
 		const target = discussion;
 		const revision = viewRevision;
-		if (!auth.signedIn || !target?.viewerCanDelete) throw new Error('GitHub did not grant permission to delete this discussion.');
-		await deleteDiscussion(target.id);
+		if (!canModerate || !target || target.id !== id) throw new Error('Open the discussion again to delete it.');
+		if (!target.viewerCanDelete) throw new Error('GitHub did not grant permission to delete this discussion.');
+		await deleteDiscussion(id);
 		rememberDeletedDiscussion(target.number);
 		removeDeletedDiscussionsFromOverview();
 		void loadOverview();
-		if (viewRevision === revision && discussion?.id === target.id) {
+		if (viewRevision === revision && number === target.number && discussion?.id === id && !navigating.to) {
 			discussion = null;
 			error = 'This discussion was deleted.';
 			await goto(resolve('/')).catch(() => { /* The deleted discussion message has a link back. */ });
@@ -120,7 +123,7 @@
 			(comment.id === id && comment.viewerCanDelete) ||
 			comment.replies.nodes.some((reply) => reply.id === id && reply.viewerCanDelete)
 		);
-		if (!auth.signedIn || !thread || !permitted) throw new Error('GitHub did not grant permission to delete this comment.');
+		if (!canModerate || !thread || !permitted) throw new Error('GitHub did not grant permission to delete this comment.');
 		const token = auth.token;
 		const revision = viewRevision;
 		const stillViewing = () => viewRevision === revision && auth.token === token && discussion?.id === thread.id;
@@ -152,13 +155,14 @@
 	async function load(requestedNumber: number, readOnly: boolean, isCurrent: () => boolean) {
 		viewRevision += 1;
 		loading = true;
+		verifiedForModeration = false;
 		error = null;
 		discussion = null;
 		editing = false;
 		commentBody = '';
 		postError = null;
 		posting = false;
-		function display(fresh: Discussion) {
+		function display(fresh: Discussion, verified: boolean) {
 			if (!isCurrent() || fresh.number !== requestedNumber) return;
 			if (isDeletedDiscussion(fresh.number)) {
 				discussion = null;
@@ -168,6 +172,7 @@
 			}
 			const visible = applyDiscussionDeletions(fresh);
 			discussion = visible;
+			verifiedForModeration = verified;
 			loading = false;
 			untrack(() => {
 				readState.markRead(visible);
@@ -186,9 +191,9 @@
 					error = 'This discussion is unavailable in the archive.';
 					return;
 				}
-				display(archived);
+				display(archived, false);
 			} else {
-				await swr(`discussion:${requestedNumber}`, () => getDiscussion(requestedNumber), display);
+				await swr(`discussion:${requestedNumber}`, () => getDiscussion(requestedNumber), (fresh, { fromCache }) => display(fresh, !fromCache));
 			}
 			await tick();
 			if (isCurrent()) {
@@ -309,7 +314,7 @@
 	<Loading />
 {:else if !auth.signedIn && !archiveMode()}
 	<SignInPrompt />
-{:else if loading}
+{:else if loading || (discussion && discussion.number !== number)}
 	<Loading />
 {:else if error || !discussion}
 	<div class="rounded-2xl border border-dashed border-fd-border px-4 py-16 text-center">
@@ -387,8 +392,10 @@
 						Edit
 					</button>
 				{/if}
-				{#if auth.signedIn && discussion.viewerCanDelete && !editing}
-					<DeleteDiscussionItem kind="discussion" onDelete={removeDiscussion} />
+				{#if canModerate && discussion.viewerCanDelete && !editing}
+					{#key discussion.id}
+						<DeleteDiscussionItem kind="discussion" targetId={discussion.id} discussion={{ number: discussion.number, title: discussion.title }} onDelete={removeDiscussion} />
+					{/key}
 				{/if}
 				<a
 					href={reportUrl}
@@ -495,6 +502,7 @@
 						githubThreadUrl={archiveMode() ? githubThreadUrl : undefined}
 						onposted={replyHandler(discussion.id, comment.id)}
 						ondelete={removeComment}
+						moderationEnabled={canModerate}
 					/>
 				{/each}
 			</div>

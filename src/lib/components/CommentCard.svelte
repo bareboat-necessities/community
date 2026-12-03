@@ -18,7 +18,8 @@
 		locked = false,
 		githubThreadUrl,
 		onposted,
-		ondelete
+		ondelete,
+		moderationEnabled
 	}: {
 		comment: Comment & { url?: string };
 		discussionId: string;
@@ -27,6 +28,7 @@
 		/** Called with the created reply — the parent inserts it into the thread */
 		onposted: (reply: Reply) => void;
 		ondelete: (id: string) => Promise<void>;
+		moderationEnabled: boolean;
 	} = $props();
 
 	let replying = $state(false);
@@ -143,8 +145,8 @@
 				{:else if !locked && (auth.signedIn || auth.canSignIn)}
 					<button type="button" onclick={startReply} class="text-xs font-medium text-fd-muted-foreground hover:text-fd-foreground">Reply</button>
 				{/if}
-				{#if auth.signedIn && comment.viewerCanDelete}
-					<DeleteDiscussionItem kind="comment" hasReplies={comment.replies.totalCount > 0} onDelete={() => ondelete(comment.id)} />
+				{#if moderationEnabled && comment.viewerCanDelete}
+					<DeleteDiscussionItem kind="comment" targetId={comment.id} hasReplies={comment.replies.totalCount > 0} onDelete={ondelete} />
 				{/if}
 			</div>
 		</div>
@@ -165,8 +167,8 @@
 							{#if reply.isAnswer}
 								{@render answerBadge()}
 							{/if}
-							{#if auth.signedIn && reply.viewerCanDelete}
-								<DeleteDiscussionItem kind="reply" onDelete={() => ondelete(reply.id)} />
+							{#if moderationEnabled && reply.viewerCanDelete}
+								<DeleteDiscussionItem kind="reply" targetId={reply.id} onDelete={ondelete} />
 							{/if}
 						</div>
 						<div class="markdown mt-1 text-sm">
