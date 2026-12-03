@@ -1,24 +1,37 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { untrack } from 'svelte';
 	import { searchArchivedDiscussions } from '$lib/archive/client';
 	import DiscussionRow from '$lib/components/DiscussionRow.svelte';
 	import Loading from '$lib/components/Loading.svelte';
 	import SignInPrompt from '$lib/components/SignInPrompt.svelte';
-	import { forumConfig } from '$lib/config';
+	import { forumConfig, githubForumUrl } from '$lib/config';
 	import { searchDiscussions } from '$lib/github/api';
 	import { auth } from '$lib/github/auth.svelte';
 	import type { SearchResult } from '$lib/github/types';
-	import { archiveMode } from '$lib/ui.svelte';
+	import { archiveMode, ui } from '$lib/ui.svelte';
 
 	let result = $state<SearchResult | null>(null);
 	let loading = $state(false);
 	let error = $state<string | null>(null);
+	let attempts = $state(0);
 
 	const query = $derived(page.url.searchParams.get('q')?.trim() ?? '');
+	const request = $derived({ query, attempts });
+	const githubSearch = $derived(`${githubForumUrl}?${new URLSearchParams({ discussions_q: query })}`);
+
+	function retryUnchangedSearch(event: SubmitEvent) {
+		const form = event.currentTarget as HTMLFormElement;
+		const term = new FormData(form).get('q');
+		if (error && typeof term === 'string' && term.trim() === query) {
+			event.preventDefault();
+			attempts += 1;
+		}
+	}
 
 	$effect(() => {
-		const term = query;
+		const term = request.query;
 		const archived = archiveMode();
 		const canSearch = !auth.loading && (auth.signedIn || archived);
 		result = null;
@@ -27,8 +40,10 @@
 		if (!canSearch || !term) return;
 
 		let active = true;
-		const search = archived ? searchArchivedDiscussions : searchDiscussions;
-		search(term).then(
+		const pending = archived
+			? searchArchivedDiscussions(term, untrack(() => ui.home?.nodes))
+			: searchDiscussions(term);
+		pending.then(
 			(data) => {
 				if (!active) return;
 				result = data;
@@ -54,7 +69,7 @@
 	<SignInPrompt />
 {:else}
 	<h1 class="mb-4 text-2xl font-bold tracking-tight">Search discussions</h1>
-	<form action={resolve('/search')} method="get" class="mb-6 flex max-w-xl gap-2" aria-label="Search discussions">
+	<form action={resolve('/search')} method="get" onsubmit={retryUnchangedSearch} class="mb-6 flex max-w-xl gap-2" aria-label="Search discussions">
 		<input
 			aria-label="Search terms"
 			type="search"
@@ -70,7 +85,13 @@
 	{#if loading}
 		<Loading />
 	{:else if error}
-		<p role="alert" class="rounded-xl border border-red-500/30 bg-red-500/5 p-4 text-sm text-red-500">{error}</p>
+		<div class="rounded-xl border border-fd-border bg-fd-card p-4">
+			<p role="alert">{error}</p>
+			<div class="mt-2 flex gap-4 text-sm font-medium text-fd-link">
+				<button type="button" onclick={() => (attempts += 1)} class="hover:underline">Try again</button>
+				<a href={githubSearch} class="hover:underline">Search on GitHub</a>
+			</div>
+		</div>
 	{:else if result}
 		<p role="status" class="mb-4 text-sm text-fd-muted-foreground">
 			{result.discussionCount} {result.discussionCount === 1 ? 'result' : 'results'} for
@@ -78,7 +99,8 @@
 		</p>
 		{#if result.nodes.length === 0}
 			<div class="rounded-2xl border border-dashed border-fd-border p-8 text-center text-fd-muted-foreground">
-				Try a different search term.
+				<p>Try a different search term.</p>
+				<a href={githubSearch} class="mt-2 inline-block text-sm font-medium text-fd-link hover:underline">Search on GitHub</a>
 			</div>
 		{:else}
 			<div class="flex flex-col gap-3">

@@ -10,7 +10,6 @@
  */
 import { forumConfig } from '$lib/config';
 import type { Category, Discussion, DiscussionListItem, SearchResult } from '$lib/github/types';
-import { excerpt } from '$lib/utils';
 
 export interface ArchiveMeta {
 	archivedAt: string;
@@ -50,36 +49,61 @@ export function fetchArchiveMeta(): Promise<ArchiveMeta | null> {
 	return fetchJson<ArchiveMeta>('meta.json');
 }
 
+let pendingIndex: Promise<ArchiveIndex | null> | undefined;
+
 export function fetchArchiveIndex(): Promise<ArchiveIndex | null> {
-	return fetchJson<ArchiveIndex>('posts/index.json');
+	pendingIndex ??= fetchJson<ArchiveIndex>('posts/index.json').finally(() => {
+		pendingIndex = undefined;
+	});
+	return pendingIndex;
 }
 
 function normalizeSearchText(text: string): string {
-	return text.normalize('NFKC').toLowerCase().trim().replace(/\s+/g, ' ');
+	return text
+		.normalize('NFKD')
+		.toLowerCase()
+		.replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+		.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+		.trim();
 }
 
-export async function searchArchivedDiscussions(query: string): Promise<SearchResult> {
+export async function searchArchivedDiscussions(
+	query: string,
+	discussions?: readonly DiscussionListItem[]
+): Promise<SearchResult> {
 	const phrase = normalizeSearchText(query);
 	if (!phrase) return { discussionCount: 0, nodes: [] };
 
-	const index = await fetchArchiveIndex();
-	if (!index) throw new Error('The discussion archive could not be loaded. Please try again.');
+	const posts = discussions ?? (await fetchArchiveIndex())?.discussions;
+	if (!posts) throw new Error('The discussion archive could not be loaded. Please try again.');
 
 	const { include, exclude } = forumConfig.content.topics;
 	const terms = [...new Set(phrase.split(' '))];
+	const compactPhrase = phrase.replaceAll(' ', '');
 	const matches = [];
-	for (const discussion of index.discussions) {
+	for (const discussion of posts) {
 		const { slug } = discussion.category;
 		if (exclude.includes(slug) || (include.length > 0 && !include.includes(slug))) continue;
 
 		const title = normalizeSearchText(discussion.title);
-		const body = normalizeSearchText(excerpt(discussion.body ?? '', Infinity));
-		if (!terms.every((term) => title.includes(term) || body.includes(term))) continue;
+		const body = normalizeSearchText(
+			(discussion.body ?? '')
+				.replace(/<!--[\s\S]*?-->/g, '')
+				.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+		);
+		const compactTitle = title.replaceAll(' ', '');
+		const compactBody = body.replaceAll(' ', '');
+		const inTitle = (term: string) => title.includes(term) ||
+			(term.length >= 4 && compactTitle.includes(term));
+		const inBody = (term: string) => body.includes(term) ||
+			(term.length >= 4 && compactBody.includes(term));
+		if (!terms.every((term) => inTitle(term) || inBody(term))) continue;
 
-		// Exact titles and title phrases precede individual word matches.
-		let score = terms.filter((term) => title.includes(term)).length;
-		if (title.includes(phrase)) score += terms.length + 1;
-		if (title === phrase) score += 1;
+		let score = terms.filter(inTitle).length;
+		if (title.includes(phrase) || (compactPhrase.length >= 4 && compactTitle.includes(compactPhrase))) {
+			score += terms.length + 1;
+		}
+		if (compactTitle === compactPhrase) score += 1;
 		matches.push({ discussion, score });
 	}
 	const nodes = matches

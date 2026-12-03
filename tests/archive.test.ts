@@ -40,6 +40,19 @@ describe('archive client', () => {
 		expect(fetchMock.mock.calls[0][0]).toContain('/data/posts/index.json');
 	});
 
+	it('shares concurrent post-index fetches and retries a failed request', async () => {
+		fetchMock.mockResolvedValueOnce({ ok: false, status: 503 });
+		const first = client.fetchArchiveIndex();
+		expect(client.fetchArchiveIndex()).toBe(first);
+		expect(await first).toBeNull();
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+
+		const index = { archivedAt: 'T', discussions: [] };
+		fetchMock.mockResolvedValueOnce(ok(index));
+		expect(await client.fetchArchiveIndex()).toEqual(index);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
 	it('fetches an archived discussion by number', async () => {
 		fetchMock.mockResolvedValue(ok({ number: 42 }));
 		expect(await client.fetchArchivedDiscussion(42)).toEqual({ number: 42 });
@@ -93,6 +106,33 @@ describe('archive search', () => {
 		] }));
 		const result = await client.searchArchivedDiscussions('radar');
 		expect(result.nodes.map(({ number }) => number)).toEqual([1]);
+	});
+
+	it('matches punctuation, accents, and compact technical names in the loaded index', async () => {
+		const discussions = [
+			discussion(1, 'NMEA 2000'),
+			discussion(2, 'SignalK'),
+			discussion(3, 'Installing Signal K'),
+			discussion(4, 'Café on the water')
+		];
+		const fixture = { discussions };
+		fetchMock.mockResolvedValue(ok(fixture));
+		expect((await client.searchArchivedDiscussions('NMEA‑2000')).nodes.map(({ number }) => number))
+			.toEqual([1]);
+		expect((await client.searchArchivedDiscussions('Signal-K')).nodes.map(({ number }) => number))
+			.toEqual([2, 3]);
+		expect((await client.searchArchivedDiscussions('signalk')).nodes.map(({ number }) => number))
+			.toEqual([2, 3]);
+		expect((await client.searchArchivedDiscussions('cafe')).nodes.map(({ number }) => number))
+			.toEqual([4]);
+	});
+
+	it('matches commands in opening posts and can search a loaded feed without another request', async () => {
+		fetchMock.mockResolvedValue(ok({ discussions: [discussion(1, 'Install notes', '```sh\napt-get update\n```')] }));
+		const index = await client.fetchArchiveIndex();
+		const result = await client.searchArchivedDiscussions('apt-get', index?.discussions);
+		expect(result.nodes.map(({ number }) => number)).toEqual([1]);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 
 	it('does not fetch when given a blank query', async () => {
