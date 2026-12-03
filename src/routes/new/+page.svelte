@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import Loading from '$lib/components/Loading.svelte';
@@ -8,11 +8,13 @@
 	import { forumConfig, githubNewDiscussionUrl } from '$lib/config';
 	import { createDiscussion } from '$lib/github/api';
 	import { auth } from '$lib/github/auth.svelte';
+	import { groupCategories } from '$lib/sections';
 	import { loadOverview, postableCategories, ui } from '$lib/ui.svelte';
 
 	let title = $state('');
 	let body = $state('');
-	let categoryId = $state('');
+	let sectionChoice = $state('');
+	let topicChoice = $state('');
 	let posting = $state(false);
 	let published = $state<number | null>(null);
 	let error = $state<string | null>(null);
@@ -20,16 +22,38 @@
 	const topic = $derived(page.url.searchParams.get('topic'));
 	const poll = $derived(topic === 'polls');
 	const categories = $derived(postableCategories().filter((category) => category.slug !== 'polls'));
+	const { groups, ungrouped } = $derived(groupCategories(categories, ui.sections));
+	const initialCategory = $derived(categories.find((category) => category.slug === topic));
+	const initialSection = $derived.by(() => {
+		if (!initialCategory) return '';
+		return groups.find((group) => group.categories.includes(initialCategory))?.id ?? 'other';
+	});
+	const sectionId = $derived(
+		groups.some((group) => group.id === sectionChoice) || (sectionChoice === 'other' && ungrouped.length)
+			? sectionChoice
+			: initialSection
+	);
+	const sectionCategories = $derived.by(() => {
+		if (!groups.length) return categories;
+		if (sectionId === 'other') return ungrouped;
+		return groups.find((group) => group.id === sectionId)?.categories ?? [];
+	});
+	const categoryId = $derived.by(() => {
+		const preferredId = topicChoice || initialCategory?.id || '';
+		if (sectionCategories.some((category) => category.id === preferredId)) return preferredId;
+		return !groups.length || sectionCategories.length === 1 ? sectionCategories[0]?.id ?? '' : '';
+	});
 
-	$effect(() => {
-		if (categories.some((category) => category.id === categoryId)) return;
-		categoryId = (categories.find((category) => category.slug === topic) ?? categories[0])?.id ?? '';
+	afterNavigate(({ from, to }) => {
+		if (from?.url?.searchParams.get('topic') === to?.url?.searchParams.get('topic')) return;
+		sectionChoice = '';
+		topicChoice = '';
 	});
 
 	async function publish(event: SubmitEvent) {
 		event.preventDefault();
 		if (!auth.signedIn || posting || published !== null || !title.trim() || !body.trim()) return;
-		if (!categories.some((category) => category.id === categoryId)) return;
+		if (!categoryId || !sectionCategories.some((category) => category.id === categoryId)) return;
 		posting = true;
 		error = null;
 		try {
@@ -72,13 +96,31 @@
 	<div class="mx-auto max-w-3xl">
 		<h1 class="mb-6 text-2xl font-semibold tracking-tight">New discussion</h1>
 		<form onsubmit={publish} class="flex flex-col gap-5">
-			<div>
-				<label for="discussion-topic" class="mb-1 block text-sm font-medium">Topic</label>
-				<select id="discussion-topic" bind:value={categoryId} required class="w-full rounded-lg border border-fd-border bg-fd-card px-3 py-2 text-sm sm:max-w-xs">
-					{#each categories as category (category.id)}
-						<option value={category.id}>{category.name}</option>
-					{/each}
-				</select>
+			<div class="grid max-w-lg gap-4 sm:grid-cols-2">
+				{#if groups.length}
+					<div>
+						<label for="discussion-section" class="mb-1 block text-sm font-medium">Section</label>
+						<select id="discussion-section" value={sectionId} required disabled={posting} onchange={(event) => {
+							sectionChoice = event.currentTarget.value;
+							topicChoice = '';
+						}} class="w-full rounded-lg border border-fd-border bg-fd-card px-3 py-2 text-sm">
+							<option value="" disabled>Choose a section</option>
+							{#each groups as group (group.id)}
+								<option value={group.id}>{group.name}</option>
+							{/each}
+							{#if ungrouped.length}<option value="other">Other topics</option>{/if}
+						</select>
+					</div>
+				{/if}
+				<div>
+					<label for="discussion-topic" class="mb-1 block text-sm font-medium">Topic</label>
+					<select id="discussion-topic" value={categoryId} required disabled={posting || !sectionCategories.length} onchange={(event) => (topicChoice = event.currentTarget.value)} class="w-full rounded-lg border border-fd-border bg-fd-card px-3 py-2 text-sm disabled:opacity-50">
+						{#if groups.length}<option value="" disabled>Choose a topic</option>{/if}
+						{#each sectionCategories as category (category.id)}
+							<option value={category.id}>{category.name}</option>
+						{/each}
+					</select>
+				</div>
 			</div>
 			<div>
 				<label for="discussion-title" class="mb-1 block text-sm font-medium">Title</label>

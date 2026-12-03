@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import type { DiscussionSection } from '$lib/config/schema';
 	import type { Category } from '$lib/github/types';
+	import { groupCategories } from '$lib/sections';
 
 	let {
 		categories,
@@ -14,21 +15,7 @@
 		showHome?: boolean;
 	} = $props();
 	const current = $derived(page.params.slug);
-	const navigation = $derived.by(() => {
-		const remaining = new Map(categories.map((category) => [category.slug, category]));
-		const groups: { name: string; categories: Category[] }[] = [];
-		for (const section of sections) {
-			const members: Category[] = [];
-			for (const slug of section.categorySlugs) {
-				const category = remaining.get(slug);
-				if (!category) continue;
-				members.push(category);
-				remaining.delete(slug);
-			}
-			if (members.length) groups.push({ name: section.name, categories: members });
-		}
-		return { groups, ungrouped: [...remaining.values()] };
-	});
+	const navigation = $derived(groupCategories(categories, sections));
 </script>
 
 {#snippet categoryLinks(items: Category[])}
