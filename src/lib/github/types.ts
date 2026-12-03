@@ -63,6 +63,7 @@ export interface Reply {
 	createdAt: string;
 	author: Actor | null;
 	reactionGroups: ReactionGroup[];
+	isAnswer?: boolean;
 }
 
 export interface Comment extends Reply {

@@ -81,6 +81,15 @@
 	<span class="text-xs text-fd-muted-foreground">{timeAgo(createdAt)}</span>
 {/snippet}
 
+{#snippet answerBadge()}
+	<span
+		class="ml-auto inline-flex items-center gap-1 rounded-full border border-green-500/40 px-2 py-0.5 text-xs font-medium text-green-600 dark:text-green-400"
+	>
+		<svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+		Answer
+	</span>
+{/snippet}
+
 <article
 	class="scroll-mt-24 rounded-xl border bg-fd-card {comment.isAnswer
 		? 'border-green-500/40'
@@ -90,12 +99,7 @@
 	<div class="flex items-center gap-2 border-b border-fd-border px-4 py-2.5">
 		{@render authorLine(comment.author, comment.createdAt)}
 		{#if comment.isAnswer}
-			<span
-				class="ml-auto inline-flex items-center gap-1 rounded-full border border-green-500/40 px-2 py-0.5 text-xs font-medium text-green-600 dark:text-green-400"
-			>
-				<svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
-				Answer
-			</span>
+			{@render answerBadge()}
 		{/if}
 	</div>
 
@@ -128,11 +132,14 @@
 	{#if comment.replies.nodes.length > 0 || replying}
 		<div class="space-y-3 border-t border-fd-border bg-fd-muted/30 px-4 py-3">
 			{#each comment.replies.nodes as reply (reply.id)}
-				<div class="flex gap-2.5">
-					<div class="mt-1 w-0.5 shrink-0 rounded bg-fd-border"></div>
+				<div id={reply.id} class="flex scroll-mt-24 gap-2.5">
+					<div class="mt-1 w-0.5 shrink-0 rounded {reply.isAnswer ? 'bg-green-500/50' : 'bg-fd-border'}"></div>
 					<div class="min-w-0 flex-1">
-						<div class="flex items-center gap-2">
+						<div class="flex flex-wrap items-center gap-2">
 							{@render authorLine(reply.author, reply.createdAt)}
+							{#if reply.isAnswer}
+								{@render answerBadge()}
+							{/if}
 						</div>
 						<div class="markdown mt-1 text-sm">
 							{@html reply.bodyHTML}
