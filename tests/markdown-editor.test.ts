@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { basicFormats, extraFormats, formatMarkdown, type MarkdownFormat } from '../src/lib/markdown-editor';
+
+describe('formatMarkdown', () => {
+	it.each([...basicFormats, ...extraFormats])('inserts an editable $label starter', ({ id }) => {
+		const edit = formatMarkdown('', 0, 0, id);
+		expect(edit.value).toBe(edit.replacement);
+		expect(edit.value).not.toBe('');
+		expect(edit.replaceStart).toBe(0);
+		expect(edit.replaceEnd).toBe(0);
+		if (id === 'horizontalRule') expect(edit.start).toBe(edit.end);
+		else expect(edit.end).toBeGreaterThan(edit.start);
+	});
+
+	it.each<[MarkdownFormat, string, string]>([
+		['heading', 'Topic', '## Topic'],
+		['bold', '  my **topic** ', '  **my **topic**** '],
+		['italic', 'my topic', '*my topic*'],
+		['strike', 'my topic', '~~my topic~~'],
+		['quote', 'First\nSecond', '> First\n> Second'],
+		['code', 'end`', '`` end` ``'],
+		['code', '`start', '`` `start ``'],
+		['code', 'tail -f', '`tail -f`'],
+		['codeBlock', '```\ntext\n```', '````\n```\ntext\n```\n````'],
+		['bulletList', 'First\nSecond', '- First\n- Second'],
+		['numberedList', 'First\nSecond', '1. First\n2. Second'],
+		['taskList', 'First\nSecond', '- [ ] First\n- [ ] Second'],
+		['table', 'A | B\nC', '| A \\| B<br>C | Column 2 |\n| --- | --- |\n| Text | Text |'],
+		['details', 'Text', '<details>\n<summary>Details</summary>\n\nText\n\n</details>'],
+		['mention', '@user', '@user'],
+		['reference', '#42', '#42'],
+		['emoji', ':wave:', ':wave:'],
+		['alert', 'First\nSecond', '> [!NOTE]\n> First\n> Second'],
+		['math', 'a = b', '$a = b$'],
+		['diagram', 'flowchart TD\n  A --> B', '```mermaid\nflowchart TD\n  A --> B\n```'],
+		['geojson', '{ "type": "Point", "coordinates": [0, 0] }', '```geojson\n{ "type": "Point", "coordinates": [0, 0] }\n```'],
+		['topojson', '{ "type": "Topology" }', '```topojson\n{ "type": "Topology" }\n```'],
+		['stl', 'solid triangle\nendsolid triangle', '```stl\nsolid triangle\nendsolid triangle\n```'],
+		['subscript', '2', '<sub>2</sub>'],
+		['superscript', '2', '<sup>2</sup>'],
+		['horizontalRule', 'Text', '---\n\nText']
+	])('produces %s Markdown for a selection', (format, text, expected) => {
+		expect(formatMarkdown(text, 0, text.length, format).value).toBe(expected);
+	});
+
+	it('keeps surrounding content and selects the Markdown label or URL to edit', () => {
+		const link = formatMarkdown('a b] c', 2, 4, 'link');
+		expect(link.value).toBe('a [b\\]](https://example.com) c');
+		expect(link.value.slice(link.start, link.end)).toBe('https://example.com');
+		expect(link).toMatchObject({ replaceStart: 2, replaceEnd: 4, replacement: '[b\\]](https://example.com)' });
+
+		const image = formatMarkdown('a c', 2, 2, 'image');
+		expect(image.value).toBe('a ![Image description](https://example.com)c');
+		expect(image.value.slice(image.start, image.end)).toBe('Image description');
+	});
+
+	it.each([
+		['Before ', ' after', '\n\n', '\n\n'],
+		['Before\n', '\nafter', '\n', '\n'],
+		['Before\n\n', '\n\nafter', '', '']
+	])('spaces a block after %j and before %j', (before, after, paddingBefore, paddingAfter) => {
+		const edit = formatMarkdown(before + 'mid' + after, before.length, before.length + 3, 'heading');
+		expect(edit.value).toBe(before + paddingBefore + '## mid' + paddingAfter + after);
+		expect(edit.value.slice(edit.start, edit.end)).toBe('mid');
+	});
+
+	it('adds a new footnote after the document while keeping the reference in the paragraph', () => {
+		const before = 'Existing[^note-2], updated ';
+		const after = ' in the paragraph.\n\n[^note-2]: Example';
+		const text = before + 'first\nsecond' + after;
+		const edit = formatMarkdown(text, before.length, before.length + 'first\nsecond'.length, 'footnote');
+		expect(edit.value).toBe(before + '[^note-3]' + after + '\n\n[^note-3]: first\n    second');
+		expect(edit.value.slice(edit.start, edit.end)).toBe('first\n    second');
+		expect(edit.replaceEnd).toBe(text.length);
+	});
+});

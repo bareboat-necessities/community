@@ -520,23 +520,40 @@ export async function toggleUpvote(subjectId: string, on: boolean) {
  * GitHub renders comments — single newlines become hard breaks. Documents like
  * profile READMEs must use `markdown` mode, which flows single newlines like
  * github.com's file renderer does.
+ * Pass `publicFallback` for a public repository to retry without a token when
+ * GitHub specifically reports that the token lacks permission to render Markdown.
  */
 export async function renderMarkdown(
 	text: string,
-	opts: { context?: string; mode?: 'gfm' | 'markdown' } = {}
+	opts: { context?: string; mode?: 'gfm' | 'markdown'; publicFallback?: boolean } = {}
 ): Promise<string> {
-	const res = await fetch('https://api.github.com/markdown', {
-		method: 'POST',
-		headers: {
-			...(auth.token ? { Authorization: `Bearer ${auth.token}` } : {}),
-			'Content-Type': 'application/json'
-		},
-		body: JSON.stringify({
-			text,
-			mode: opts.mode ?? 'gfm',
-			context: opts.context ?? `${forumConfig.repo.owner}/${forumConfig.repo.name}`
-		})
+	const token = auth.token;
+	const body = JSON.stringify({
+		text,
+		mode: opts.mode ?? 'gfm',
+		context: opts.context ?? `${forumConfig.repo.owner}/${forumConfig.repo.name}`
 	});
+	const render = (credential: string | null) =>
+		fetch('https://api.github.com/markdown', {
+			method: 'POST',
+			headers: {
+				...(credential ? { Authorization: `Bearer ${credential}` } : {}),
+				'Content-Type': 'application/json'
+			},
+			body
+		});
+
+	let res = await render(token);
+	if (opts.publicFallback && token && res.status === 403) {
+		const error = (await res.json().catch(() => null)) as { message?: string } | null;
+		if (
+			error?.message === 'Resource not accessible by integration' ||
+			error?.message === 'Resource not accessible by personal access token'
+		) {
+			res = await render(null);
+		}
+	}
+
 	if (!res.ok) throw new GitHubError('Markdown preview failed.', res.status);
 	return res.text();
 }

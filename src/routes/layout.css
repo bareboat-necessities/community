@@ -162,8 +162,43 @@ body {
 	@apply bg-fd-muted font-semibold;
 }
 
+.markdown .task-list-item {
+	@apply list-none;
+}
+.markdown .task-list-item-checkbox {
+	@apply mr-1 align-middle accent-fd-primary;
+}
+.markdown details {
+	@apply my-3 rounded-lg border border-fd-border px-3 py-2;
+}
+.markdown summary {
+	@apply cursor-pointer font-medium;
+}
+.markdown .markdown-alert {
+	@apply my-3 rounded-r-md border-l-4 border-fd-link bg-fd-muted/50 px-4 py-2;
+}
+.markdown .markdown-alert p {
+	@apply my-1;
+}
+.markdown .markdown-alert-title {
+	@apply flex items-center gap-2 font-semibold;
+}
+.markdown .markdown-alert-title svg {
+	fill: currentColor;
+}
+.markdown .markdown-alert-tip {
+	@apply border-emerald-600;
+}
+.markdown .markdown-alert-warning {
+	@apply border-amber-500;
+}
+.markdown .markdown-alert-caution {
+	@apply border-red-500;
+}
+
 /* GitHub injects these wrappers/anchors into bodyHTML */
-.markdown .anchor {
+.markdown .anchor,
+.markdown .js-render-enrichment-loader {
 	@apply hidden;
 }
 .markdown g-emoji {

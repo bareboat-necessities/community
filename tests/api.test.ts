@@ -606,8 +606,61 @@ describe('renderMarkdown', () => {
 		});
 	});
 
-	it('throws when the request fails', async () => {
-		fetchMock.mockResolvedValue({ ok: false, status: 403 });
+	it('requires opt-in before retrying a permission failure anonymously', async () => {
+		const json = vi.fn().mockResolvedValue({ message: 'Resource not accessible by integration' });
+		fetchMock.mockResolvedValue({ ok: false, status: 403, json });
 		await expect(api.renderMarkdown('hi')).rejects.toThrow(/preview failed/i);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(json).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		'Resource not accessible by integration',
+		'Resource not accessible by personal access token'
+	])('retries a public preview anonymously after GitHub responds with %s', async (message) => {
+		fetchMock
+			.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ message }) })
+			.mockResolvedValueOnce({ ok: true, status: 200, text: async () => '<p>hi</p>' });
+		const options = { publicFallback: true, context: 'alice/project', mode: 'gfm' as const };
+		await expect(api.renderMarkdown('hi', options)).resolves.toBe('<p>hi</p>');
+
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		const [[firstUrl, initial], [secondUrl, retry]] = fetchMock.mock.calls;
+		expect(secondUrl).toBe(firstUrl);
+		expect(initial.headers.Authorization).toBe('Bearer tok');
+		expect(retry).toEqual({
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: initial.body
+		});
+	});
+
+	it.each([
+		[401, 'Bad credentials'],
+		[403, 'You have exceeded a secondary rate limit.'],
+		[429, 'API rate limit exceeded']
+	])('does not retry a %i response that says %s', async (status, message) => {
+		fetchMock.mockResolvedValue({ ok: false, status, json: async () => ({ message }) });
+		await expect(api.renderMarkdown('hi', { publicFallback: true })).rejects.toThrow(/preview failed/i);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not retry when the permission response is unreadable', async () => {
+		fetchMock.mockResolvedValue({ ok: false, status: 403, json: async () => { throw new Error('Invalid JSON'); } });
+		await expect(api.renderMarkdown('hi', { publicFallback: true })).rejects.toThrow(/preview failed/i);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not retry a failed anonymous request', async () => {
+		mockAuth.token = null;
+		fetchMock.mockResolvedValue({ ok: false, status: 403 });
+		await expect(api.renderMarkdown('hi', { publicFallback: true })).rejects.toThrow(/preview failed/i);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not retry a network failure', async () => {
+		fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+		await expect(api.renderMarkdown('hi', { publicFallback: true })).rejects.toThrow(/failed to fetch/i);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 });
