@@ -8,6 +8,8 @@
 	import SignInDialog from '$lib/components/SignInDialog.svelte';
 	import { forumConfig, githubForumUrl, projectHomeUrl, siteLogoUrl, themeCss } from '$lib/config';
 	import { auth } from '$lib/github/auth.svelte';
+	import { participation } from '$lib/participation.svelte';
+	import { readState } from '$lib/read-state.svelte';
 	import { loadOverview, ui } from '$lib/ui.svelte';
 
 	let { children } = $props();
@@ -19,11 +21,15 @@
 		if (auth.loading) return;
 		const account = auth.viewer?.login;
 		untrack(() => {
+			readState.setAccount(account ?? null);
+			void participation.setAccount(account ?? null);
 			if (!account) ui.signInOpen = false;
 			void loadOverview();
 		});
 	});
 </script>
+
+<svelte:window onstorage={(event) => readState.syncStorage(event)} />
 
 <svelte:head>
 	<link rel="icon" href={siteLogoUrl} />

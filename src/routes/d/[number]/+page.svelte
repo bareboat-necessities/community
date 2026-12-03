@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { swr, writeCache } from '$lib/cache';
 	import CommentCard from '$lib/components/CommentCard.svelte';
 	import Loading from '$lib/components/Loading.svelte';
@@ -23,6 +23,8 @@
 	import { auth } from '$lib/github/auth.svelte';
 	import type { Discussion, Reply } from '$lib/github/types';
 	import { fetchArchivedDiscussion } from '$lib/archive/client';
+	import { participation } from '$lib/participation.svelte';
+	import { readState } from '$lib/read-state.svelte';
 	import { archiveMode, ui } from '$lib/ui.svelte';
 	import { formatDate, timeAgo } from '$lib/utils';
 
@@ -83,6 +85,7 @@
 				categoryId: editCategoryId
 			});
 			Object.assign(discussion, updated);
+			readState.markRead(discussion);
 			persist();
 			editing = false;
 		} catch (err) {
@@ -127,9 +130,13 @@
 		postError = null;
 		posting = false;
 		function display(fresh: Discussion) {
-			if (!isCurrent()) return;
+			if (!isCurrent() || fresh.number !== requestedNumber) return;
 			discussion = fresh;
 			loading = false;
+			untrack(() => {
+				readState.markRead(fresh);
+				participation.rememberDiscussion(fresh);
+			});
 		}
 		try {
 			if (readOnly) {
@@ -160,6 +167,14 @@
 		if (discussion) writeCache(`discussion:${number}`, $state.snapshot(discussion));
 	}
 
+	function recordReplyActivity(thread: Discussion, reply: Reply) {
+		if (!thread.updatedAt || Date.parse(reply.createdAt) > Date.parse(thread.updatedAt)) {
+			thread.updatedAt = reply.createdAt;
+		}
+		readState.markRead(thread);
+		participation.remember(thread.number, auth.viewer?.login);
+	}
+
 	async function submitComment(e: SubmitEvent) {
 		e.preventDefault();
 		if (!auth.signedIn || !discussion || discussion.locked || posting || commentUploading || !commentBody.trim()) return;
@@ -180,6 +195,7 @@
 				});
 				discussion.comments.totalCount += 1;
 			}
+			recordReplyActivity(discussion, created);
 			commentBody = '';
 			persist();
 		} catch (err) {
@@ -198,6 +214,7 @@
 			if (!parent || parent.replies.nodes.some((node) => node.id === reply.id)) return;
 			parent.replies.nodes.push(reply);
 			parent.replies.totalCount += 1;
+			recordReplyActivity(discussion, reply);
 			persist();
 		};
 	}

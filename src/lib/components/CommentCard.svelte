@@ -33,6 +33,13 @@
 	const githubCommentUrl = $derived(
 		githubThreadUrl && `${githubThreadUrl}${comment.url?.match(/#discussioncomment-\d+$/)?.[0] ?? ''}`
 	);
+	const viewer = $derived(auth.viewer?.login.toLowerCase());
+	const ownComment = $derived(isOwn(comment.author));
+	const ownReply = $derived(comment.replies.nodes.some((reply) => isOwn(reply.author)));
+
+	function isOwn(author: Comment['author']) {
+		return !!viewer && author?.login.toLowerCase() === viewer;
+	}
 
 	function startReply() {
 		if (locked) return;
@@ -101,11 +108,14 @@
 <article
 	class="scroll-mt-24 rounded-xl border bg-fd-card {comment.isAnswer
 		? 'border-green-500/40'
-		: 'border-fd-border'}"
+		: ownComment || ownReply ? 'border-fd-primary/45' : 'border-fd-border'}"
 	id={comment.id}
 >
-	<div class="flex items-center gap-2 border-b border-fd-border px-4 py-2.5">
+	<div class="flex flex-wrap items-center gap-2 border-b border-fd-border px-4 py-2.5">
 		{@render authorLine(comment.author, comment.createdAt)}
+		{#if ownComment || ownReply}
+			<span class="rounded-full bg-fd-accent px-2 py-0.5 text-xs font-semibold text-fd-accent-foreground">{ownComment ? 'Your comment' : 'Participating'}</span>
+		{/if}
 		{#if comment.isAnswer}
 			{@render answerBadge()}
 		{/if}
@@ -140,11 +150,15 @@
 	{#if comment.replies.nodes.length > 0 || replying}
 		<div class="space-y-3 border-t border-fd-border bg-fd-muted/30 px-4 py-3">
 			{#each comment.replies.nodes as reply (reply.id)}
+				{@const yours = isOwn(reply.author)}
 				<div id={reply.id} class="flex scroll-mt-24 gap-2.5">
-					<div class="mt-1 w-0.5 shrink-0 rounded {reply.isAnswer ? 'bg-green-500/50' : 'bg-fd-border'}"></div>
+					<div class="mt-1 w-0.5 shrink-0 rounded {reply.isAnswer ? 'bg-green-500/50' : yours ? 'bg-fd-primary/65' : 'bg-fd-border'}"></div>
 					<div class="min-w-0 flex-1">
 						<div class="flex flex-wrap items-center gap-2">
 							{@render authorLine(reply.author, reply.createdAt)}
+							{#if yours}
+								<span class="rounded-full bg-fd-accent px-2 py-0.5 text-xs font-semibold text-fd-accent-foreground">Your reply</span>
+							{/if}
 							{#if reply.isAnswer}
 								{@render answerBadge()}
 							{/if}

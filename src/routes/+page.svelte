@@ -1,16 +1,11 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import DiscussionRow from '$lib/components/DiscussionRow.svelte';
+	import DiscussionFeed from '$lib/components/DiscussionFeed.svelte';
 	import Loading from '$lib/components/Loading.svelte';
-	import PinnedList from '$lib/components/PinnedList.svelte';
 	import Sidebar from '$lib/components/Sidebar.svelte';
 	import { forumConfig, githubForumUrl, githubNewDiscussionUrl } from '$lib/config';
 	import { auth } from '$lib/github/auth.svelte';
 	import { loadOverview, ui } from '$lib/ui.svelte';
-
-	let visible = $state(forumConfig.content.pageSize);
-	const pinnedIds = $derived(new Set(ui.pinned.map((post) => post.id)));
-	const discussions = $derived((ui.home?.nodes ?? []).filter((post) => !pinnedIds.has(post.id)));
 </script>
 
 <svelte:head>
@@ -47,31 +42,11 @@
 			<Sidebar categories={ui.categories} sections={ui.sections} />
 		</aside>
 		<div class="min-w-0">
-			<PinnedList discussions={ui.pinned} />
 			<div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
 				<h2 class="text-xl font-semibold tracking-tight sm:text-2xl">Latest discussions</h2>
 				<span class="text-sm text-fd-muted-foreground">{ui.home.totalCount} {ui.home.totalCount === 1 ? 'discussion' : 'discussions'}</span>
 			</div>
-			{#if discussions.length}
-				<div class="flex flex-col gap-2.5">
-					{#each discussions.slice(0, visible) as discussion (discussion.id)}
-						<DiscussionRow {discussion} />
-					{/each}
-				</div>
-				{#if visible < discussions.length}
-					<div class="mt-5 flex justify-center">
-						<button
-							type="button"
-							onclick={() => (visible += forumConfig.content.pageSize)}
-							class="rounded-lg border border-fd-border bg-fd-card px-4 py-2 text-sm font-medium hover:bg-fd-accent"
-						>
-							Load more discussions
-						</button>
-					</div>
-				{/if}
-			{:else if !ui.pinned.length}
-				<p class="rounded-xl border border-fd-border bg-fd-card p-5 text-fd-muted-foreground">No discussions yet.</p>
-			{/if}
+			<DiscussionFeed discussions={ui.home.nodes} pinned={ui.pinned} />
 		</div>
 	</div>
 {/if}

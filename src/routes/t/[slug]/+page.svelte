@@ -1,9 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import DiscussionRow from '$lib/components/DiscussionRow.svelte';
+	import DiscussionFeed from '$lib/components/DiscussionFeed.svelte';
 	import Loading from '$lib/components/Loading.svelte';
-	import PinnedList from '$lib/components/PinnedList.svelte';
 	import { forumConfig, githubForumUrl, githubNewDiscussionUrl } from '$lib/config';
 	import { auth } from '$lib/github/auth.svelte';
 	import { loadOverview, ui } from '$lib/ui.svelte';
@@ -12,12 +11,7 @@
 	const category = $derived(ui.categories.find((item) => item.slug === slug));
 	const nativeComposer = $derived(auth.canSignIn && slug !== 'polls');
 	const pins = $derived(ui.pinned.filter((post) => post.category.slug === slug));
-	const pinnedIds = $derived(new Set(pins.map((post) => post.id)));
-	const discussions = $derived(
-		(ui.home?.nodes ?? []).filter((post) => post.category.slug === slug && !pinnedIds.has(post.id))
-	);
-	let pagination = $state({ slug: '', count: forumConfig.content.pageSize });
-	const visible = $derived(pagination.slug === slug ? pagination.count : forumConfig.content.pageSize);
+	const discussions = $derived((ui.home?.nodes ?? []).filter((post) => post.category.slug === slug));
 </script>
 
 <svelte:head>
@@ -53,26 +47,7 @@
 		</a>
 	</div>
 
-	<PinnedList discussions={pins} showCategory={false} />
-
-	{#if discussions.length}
-		<div class="flex flex-col gap-2.5">
-			{#each discussions.slice(0, visible) as discussion (discussion.id)}
-				<DiscussionRow {discussion} showCategory={false} />
-			{/each}
-		</div>
-		{#if visible < discussions.length}
-			<div class="mt-5 flex justify-center">
-				<button
-					type="button"
-					onclick={() => (pagination = { slug: category.slug, count: visible + forumConfig.content.pageSize })}
-					class="rounded-lg border border-fd-border bg-fd-card px-4 py-2 text-sm font-medium hover:bg-fd-accent"
-				>
-					Load more discussions
-				</button>
-			</div>
-		{/if}
-	{:else if !pins.length}
-		<p class="rounded-xl border border-fd-border bg-fd-card p-5 text-fd-muted-foreground">No discussions in this topic yet.</p>
-	{/if}
+	{#key category.slug}
+		<DiscussionFeed {discussions} pinned={pins} showCategory={false} emptyMessage="No discussions in this topic yet." />
+	{/key}
 {/if}

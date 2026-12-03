@@ -3,6 +3,8 @@
 	import { forumConfig } from '$lib/config';
 	import { isArticle } from '$lib/github/api';
 	import type { DiscussionListItem } from '$lib/github/types';
+	import { participation } from '$lib/participation.svelte';
+	import { readState } from '$lib/read-state.svelte';
 	import { excerpt, timeAgo } from '$lib/utils';
 	import UserBadges from './UserBadges.svelte';
 
@@ -15,13 +17,15 @@
 	const article = $derived(isArticle(discussion.body));
 	const discussionHref = $derived(resolve('/d/[number]', { number: String(discussion.number) }));
 	const href = $derived(commentId ? `${discussionHref}#${encodeURIComponent(commentId)}` : discussionHref);
+	const unread = $derived(readState.isUnread(discussion));
+	const participating = $derived(participation.isParticipating(discussion));
 </script>
 
 <!-- The whole card is clickable via the title's stretched overlay link; the
      author avatar/name are separate links (to the profile page) layered above
      it, since anchors can't nest. -->
 <div
-	class="group relative flex gap-3 rounded-xl border border-fd-border bg-fd-card p-4 transition-colors hover:border-fd-ring/50 hover:bg-fd-accent/40"
+	class="group relative flex gap-3 rounded-xl border bg-fd-card p-4 transition-colors hover:border-fd-ring/50 hover:bg-fd-accent/40 {unread ? 'border-fd-primary/35 border-l-3 border-l-fd-primary' : 'border-fd-border'}"
 >
 	{#if discussion.author}
 		<a
@@ -42,7 +46,7 @@
 
 	<div class="min-w-0 flex-1">
 		<div class="flex items-center gap-2">
-			<h3 class="font-semibold break-words group-hover:text-fd-foreground">
+			<h3 class="break-words group-hover:text-fd-foreground {unread ? 'font-bold' : 'font-semibold'}">
 				<a {href} class="after:absolute after:inset-0">
 					{discussion.title}
 				</a>
@@ -61,6 +65,14 @@
 			</p>
 		{/if}
 		<div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fd-muted-foreground">
+			{#if unread}
+				<span class="inline-flex items-center gap-1 font-semibold text-fd-primary">
+					<span class="size-1.5 rounded-full bg-fd-primary" aria-hidden="true"></span>Unread
+				</span>
+			{/if}
+			{#if participating}
+				<span class="rounded-full bg-fd-accent px-2 py-0.5 font-semibold text-fd-accent-foreground">Participating</span>
+			{/if}
 			{#if discussion.author}
 				<span class="inline-flex items-center gap-1 font-medium text-fd-foreground/80">
 					<a

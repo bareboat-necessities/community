@@ -6,6 +6,7 @@ import type {
 	Discussion,
 	DiscussionListItem,
 	DiscussionPage,
+	PageInfo,
 	ReactionContent,
 	Reply,
 	RepositoryPermission,
@@ -190,6 +191,54 @@ async function getRepoId(): Promise<string> {
 	return repoId!;
 }
 
+/** Discussion numbers where the signed-in user commented or replied. */
+export async function getParticipatedDiscussionNumbers(login: string): Promise<number[]> {
+	const user = login.toLowerCase();
+	const repo = forumRepoName().toLowerCase();
+	const repositoryId = await getRepoId();
+	const numbers = new Set<number>();
+	const cursors = new Set<string>();
+	let after: string | null = null;
+
+	for (;;) {
+		const data: { viewer: { login: string; repositoryDiscussionComments: ParticipationPage } } = await gql(
+			`query ($repositoryId: ID!, $after: String) {
+				viewer {
+					login
+					repositoryDiscussionComments(first: 100, after: $after, repositoryId: $repositoryId) {
+						pageInfo { endCursor hasNextPage }
+						nodes { author { login } discussion { number repository { nameWithOwner } } }
+					}
+				}
+			}`,
+			{ repositoryId, after }
+		);
+		if (data.viewer.login.toLowerCase() !== user) throw new GitHubError('Your GitHub sign-in changed. Please retry.');
+
+		// GitHub can return other authors and repositories even with the repository filter.
+		const { nodes, pageInfo } = data.viewer.repositoryDiscussionComments;
+		for (const node of nodes) {
+			if (node?.author?.login.toLowerCase() === user && node.discussion.repository.nameWithOwner.toLowerCase() === repo) {
+				numbers.add(node.discussion.number);
+			}
+		}
+		if (!pageInfo.hasNextPage) return [...numbers];
+		if (!pageInfo.endCursor || cursors.has(pageInfo.endCursor)) {
+			throw new GitHubError('GitHub returned an invalid participation cursor.');
+		}
+		after = pageInfo.endCursor;
+		cursors.add(after);
+	}
+}
+
+type ParticipationPage = {
+	pageInfo: PageInfo;
+	nodes: Array<{
+		author: { login: string } | null;
+		discussion: { number: number; repository: { nameWithOwner: string } };
+	} | null>;
+};
+
 /* ----------- */
 /* Discussions */
 /* ----------- */
@@ -226,7 +275,7 @@ export async function getDiscussion(number: number): Promise<Discussion> {
 		`query ($owner: String!, $repo: String!, $number: Int!) {
 			repository(owner: $owner, name: $repo) {
 				discussion(number: $number) {
-					id number title body bodyHTML url createdAt lastEditedAt
+					id number title body bodyHTML url createdAt updatedAt lastEditedAt
 					upvoteCount viewerHasUpvoted viewerCanUpdate viewerCanDelete locked
 					${ACTOR}
 					category { id name slug emojiHTML description isAnswerable }
@@ -422,13 +471,13 @@ export async function listUserDiscussions(
 export async function updateDiscussion(
 	discussionId: string,
 	changes: { title?: string; body?: string; categoryId?: string }
-): Promise<Pick<Discussion, 'title' | 'body' | 'bodyHTML' | 'category'>> {
+): Promise<Pick<Discussion, 'title' | 'body' | 'bodyHTML' | 'category' | 'updatedAt'>> {
 	const data = await gql<{
-		updateDiscussion: { discussion: Pick<Discussion, 'title' | 'body' | 'bodyHTML' | 'category'> };
+		updateDiscussion: { discussion: Pick<Discussion, 'title' | 'body' | 'bodyHTML' | 'category' | 'updatedAt'> };
 	}>(
 		`mutation ($input: UpdateDiscussionInput!) {
 			updateDiscussion(input: $input) {
-				discussion { title body bodyHTML category { ${CATEGORY_FIELDS} } }
+				discussion { title body bodyHTML updatedAt category { ${CATEGORY_FIELDS} } }
 			}
 		}`,
 		{ input: { discussionId, ...changes } }

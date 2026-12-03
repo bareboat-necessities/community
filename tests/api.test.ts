@@ -300,6 +300,41 @@ describe('searchDiscussions', () => {
 	});
 });
 
+describe('getParticipatedDiscussionNumbers', () => {
+	const node = (number: number, login: string | null, repo = 'o/r') => ({
+		author: login === null ? null : { login },
+		discussion: { number, repository: { nameWithOwner: repo } }
+	});
+	const page = (nodes: Array<ReturnType<typeof node> | null>, hasNextPage: boolean, endCursor: string | null, login = 'Alice') =>
+		gqlOk({ viewer: { login, repositoryDiscussionComments: { nodes, pageInfo: { hasNextPage, endCursor } } } });
+
+	it('collects unique discussions across comment and reply pages and rechecks author and repository', async () => {
+		fetchMock.mockResolvedValueOnce(gqlOk(categoriesData([])))
+			.mockResolvedValueOnce(page([node(1, 'alice'), node(2, 'alice', 'outside/repo'), node(3, 'bob'), node(4, null), null], true, 'cursor'))
+			.mockResolvedValueOnce(page([node(5, 'ALICE', 'O/R'), node(1, 'Alice')], false, null));
+		expect(await api.getParticipatedDiscussionNumbers('alice')).toEqual([1, 5]);
+		for (const [index, after] of [[1, null], [2, 'cursor']] as const) {
+			const request = JSON.parse(fetchMock.mock.calls[index][1].body);
+			expect(request.query).toContain('repositoryDiscussionComments(first: 100, after: $after, repositoryId: $repositoryId)');
+			expect(request.variables).toEqual({ repositoryId: 'RID', after });
+		}
+	});
+
+	it('refuses to use a different authenticated viewer', async () => {
+		fetchMock.mockResolvedValueOnce(gqlOk(categoriesData([])))
+			.mockResolvedValueOnce(page([node(3, 'alice')], false, null, 'bob'));
+		await expect(api.getParticipatedDiscussionNumbers('alice')).rejects.toThrow(/sign-in changed/i);
+	});
+
+	it.each([null, 'cursor'])('refuses a missing or repeated cursor (%s)', async (cursor) => {
+		fetchMock.mockResolvedValueOnce(gqlOk(categoriesData([])))
+			.mockResolvedValueOnce(page([], true, 'cursor'))
+			.mockResolvedValueOnce(page([], true, cursor));
+		await expect(api.getParticipatedDiscussionNumbers('alice')).rejects.toThrow(/invalid participation cursor/i);
+		expect(fetchMock).toHaveBeenCalledTimes(3);
+	});
+});
+
 describe('createDiscussion', () => {
 	const setup = () => {
 		fetchMock

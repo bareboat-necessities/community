@@ -80,6 +80,7 @@ export interface Discussion {
 	/** Canonical github.com URL (used for the report-content link) */
 	url: string;
 	createdAt: string;
+	updatedAt?: string;
 	lastEditedAt: string | null;
 	upvoteCount: number;
 	viewerHasUpvoted: boolean;
