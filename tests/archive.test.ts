@@ -4,6 +4,7 @@ const { mockConfig } = vi.hoisted(() => ({
 	mockConfig: {
 		repo: { owner: 'o', name: 'r' },
 		archive: { enabled: true, dataBranch: 'data' },
+		rep: { dataBranch: 'reputation-data' },
 		content: { topics: { include: [] as string[], exclude: [] as string[] } }
 	}
 }));
@@ -60,11 +61,14 @@ describe('archive client', () => {
 		expect(fetchMock.mock.calls[0][0]).toContain('/data/posts/42/content.json');
 	});
 
-	it('fetches a profile rep file with the login lowercased', async () => {
+	it('fetches reputation from its own branch with the login lowercased', async () => {
 		const rep = { rep: 12, updatedAt: 'T', breakdown: { post: 1, comment: 2, answerAccepted: 0 } };
 		fetchMock.mockResolvedValue(ok(rep));
 		expect(await client.fetchProfileRep('Alice')).toEqual(rep);
-		expect(fetchMock.mock.calls[0][0]).toContain('/data/profiles/alice/rep.json');
+		expect(fetchMock).toHaveBeenCalledWith(
+			'https://raw.githubusercontent.com/o/r/reputation-data/profiles/alice/rep.json',
+			{ cache: 'no-cache' }
+		);
 	});
 
 	it('returns null on HTTP errors (not yet archived)', async () => {
@@ -91,7 +95,7 @@ describe('archive search', () => {
 
 	it('ranks exact and partial title matches before body matches, then sorts by recency', async () => {
 		const discussions = [
-			discussion(99, 'BBN install notes', '**Marine** [radar](https://example.com)'),
+			discussion(99, 'Project install notes', '**Marine** [radar](https://example.com)'),
 			discussion(11, 'Marine radar'),
 			discussion(20, 'Installing marine radar'),
 			discussion(21, 'Choosing marine radar'),

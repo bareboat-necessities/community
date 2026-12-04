@@ -1,46 +1,31 @@
-# Read-only archive (anonymous mode)
+# Read-only archive
 
-Optional (off by default). Solves Discussion Kit's biggest UX limitation: the GitHub API refuses anonymous calls, so without this feature signed-out visitors can read **nothing**.
+For public GitHub repositories, an optional archive lets signed-out visitors browse and search discussions, including their comments and replies. The frontend reads a generated snapshot from GitHub's raw file CDN.
+
+## Set up an archive
+
+1. Enable Discussions in the public **source repository**. When the forum frontend and the discussions use separate repositories, install the archive workflow in the repository that owns the discussions.
+2. Copy the [archive template's `.github` files](../templates/archive/.github/) into the source repository, using the same paths. It contains the workflow and two scripts.
+3. Push those files to the source repository's default branch. In **Actions**, open **Sync public discussion archive** and run it once. The workflow creates the `discussion-archive` branch using its built-in GitHub Actions token.
+4. In the frontend configuration, enable archive reads and set the same branch. Rebuild and deploy the frontend.
 
 ```ts
-archive: { enabled: true }
+archive: { enabled: true, dataBranch: 'discussion-archive' }
 ```
 
-With it enabled, the [data-sync workflow](data-sync.md) snapshots every discussion to the `data` branch, and **signed-out visitors browse that snapshot read-only** — served straight from `raw.githubusercontent.com`, which allows anonymous, CORS-open fetches on public repositories.
+To use another name, set the source repository's `DISCUSSIONS_ARCHIVE_BRANCH` Actions variable before running the workflow, and set the same `archive.dataBranch` in the frontend configuration. Choose a new branch dedicated to generated snapshots. An existing compatible archive can be configured directly by its branch name.
 
-## What's stored
+## Snapshot files
 
 ```
-data
-├── meta.json                    # categories, pinned posts, archivedAt
+discussion-archive/
+├── meta.json                    # categories, pinned discussions and archivedAt
 └── posts/
-    ├── index.json               # list rows for the home/topic feeds
-    └── <number>/content.json    # one full thread
+    ├── index.json               # summaries used by the feeds and search
+    ├── comment-index.json       # searchable plain text for comments and replies
+    └── <number>/content.json    # one full discussion
 ```
 
-Every file is shaped **exactly like the SPA's own API types** (`Discussion`, `DiscussionListItem`), so the existing pages and components render archive data unchanged — anonymous mode is a different *data source*, not a different UI. Threads store GitHub-rendered `bodyHTML` (GFM, syntax highlighting, sanitisation all done by GitHub), and viewer-specific fields (`viewerHasReacted`, `viewerHasUpvoted`) are neutralised since the snapshot is identical for everyone.
+Every snapshot contains GitHub-rendered discussion, comment, and reply HTML. Signed-in users use the live GitHub API for discussions and posting. The browser can also use the archive to search comments and show older posts.
 
-## What a signed-out visitor gets
-
-| Works | Doesn't (routes to sign-in) |
-| --- | --- |
-| Home feed, category cards, pinned posts | Posting, commenting, replying |
-| Topic pages with post/article filtering | Reactions and upvotes |
-| Full threads: rendered bodies, comments, replies, reaction counts | Search (API-only) |
-| Lightweight profiles: archived posts, rep, comment count | Profile READMEs, comment details, GitHub join date |
-
-Plus a persistent banner — *"Read-only snapshot — sign in to post, comment, and react."* — and a "not yet archived" notice on posts created after the last sync. Signing in mid-session re-boots the app onto the live API transparently.
-
-## How the SPA decides which source to use
-
-`archiveMode()` in [`src/lib/ui.svelte.ts`](../src/lib/ui.svelte.ts) is true when `archive.enabled && !signedIn`. On boot:
-
-- **Signed in** → the normal authenticated GraphQL bootstrap (categories, permission, home feed) with SWR caching.
-- **Signed out + archive enabled** → fetch `meta.json` + `posts/index.json`, apply the same topic include/exclude filtering, and mark the session as archive-booted. Thread and profile pages then fetch their archive files on demand.
-- **Signed out + no archive yet** (workflow never ran) → the classic sign-in prompt, unchanged.
-
-## Constraints
-
-- **Public repositories only.** Raw URLs require auth on private repos, which would defeat the purpose.
-- **Freshness**: a few minutes behind live (workflow runtime + ~5 min CDN cache); reactions/upvotes refresh on the 6-hourly cron. See [Data syncing → Freshness](data-sync.md#freshness).
-- The archive is a *mirror*, not a backup with history — each sync replaces the previous snapshot entirely.
+See [Data syncing](data-sync.md) for the update schedule and publishing workflow.

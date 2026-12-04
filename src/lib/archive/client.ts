@@ -43,14 +43,14 @@ export interface ProfileRep {
 	breakdown: { post: number; comment: number; answerAccepted: number };
 }
 
-function rawUrl(path: string): string {
+function rawUrl(path: string, branch: string): string {
 	const { owner, name } = forumConfig.repo;
-	return `https://raw.githubusercontent.com/${owner}/${name}/${forumConfig.archive.dataBranch}/${path}`;
+	return `https://raw.githubusercontent.com/${owner}/${name}/${branch}/${path}`;
 }
 
-async function fetchJson<T>(path: string): Promise<T | null> {
+async function fetchJson<T>(path: string, branch = forumConfig.archive.dataBranch): Promise<T | null> {
 	try {
-		const res = await fetch(rawUrl(path), { cache: 'no-cache' });
+		const res = await fetch(rawUrl(path, branch), { cache: 'no-cache' });
 		if (!res.ok) return null;
 		return (await res.json()) as T;
 	} catch {
@@ -158,5 +158,5 @@ export function fetchArchivedDiscussion(number: number): Promise<Discussion | nu
 }
 
 export function fetchProfileRep(login: string): Promise<ProfileRep | null> {
-	return fetchJson<ProfileRep>(`profiles/${login.toLowerCase()}/rep.json`);
+	return fetchJson<ProfileRep>(`profiles/${login.toLowerCase()}/rep.json`, forumConfig.rep.dataBranch);
 }

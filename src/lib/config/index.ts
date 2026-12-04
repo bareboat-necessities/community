@@ -1,31 +1,36 @@
-import userConfig from '../../../forum.config';
-import { applyRepoFallback, buildThemeCss, mergeConfig, type ForumConfig } from './schema';
+import userConfig from '$forum-config';
+import fallbackLogo from '../assets/favicon.svg';
+import { applyRepoFallback, buildThemeCss, mergeConfig, resolveForumUrls, type ForumConfig } from './schema';
 
-const resolved = mergeConfig(userConfig);
-
-// Auto-detect the repository from the GitHub Actions build environment
-// (GITHUB_REPOSITORY="owner/name", injected at build time via vite `define`)
-// so forks can deploy without editing forum.config.ts.
+const oauth = userConfig.auth?.oauth;
+const resolved = mergeConfig({
+	...userConfig,
+	auth: {
+		...userConfig.auth,
+		oauth: {
+			clientId: oauth?.clientId ?? import.meta.env.VITE_GITHUB_APP_CLIENT_ID ?? '',
+			proxyUrl: oauth?.proxyUrl ?? import.meta.env.VITE_GITHUB_OAUTH_PROXY_URL ?? '',
+			attachmentUrl: oauth?.attachmentUrl ?? import.meta.env.VITE_DISCUSSIONS_ATTACHMENT_URL ?? ''
+		}
+	}
+});
+applyRepoFallback(resolved, import.meta.env.VITE_DISCUSSIONS_REPOSITORY ?? '');
 applyRepoFallback(resolved, __GF_REPOSITORY__);
-
-/** True when no repository is configured or detectable — the UI shows setup help. */
-export const configIncomplete = !resolved.repo.owner || !resolved.repo.name;
+resolved.site.headerName ||= resolved.site.name;
 
 export const forumConfig: ForumConfig = resolved;
-
-/** Precompiled CSS for theme overrides ('' if none) */
 export const themeCss = buildThemeCss(resolved.theme);
 
+export const {
+	configIncomplete,
+	githubForumUrl,
+	githubRepositoryDiscussionsUrl,
+	projectHomeUrl,
+	siteLogoUrl,
+	siteSourceUrl,
+	heroImageUrl,
+	githubDiscussionUrl,
+	githubNewDiscussionUrl
+} = resolveForumUrls(resolved, __GF_REPOSITORY__, fallbackLogo);
+
 export type { ForumConfig } from './schema';
-
-export const githubForumUrl = 'https://github.com/orgs/bareboat-necessities/discussions';
-export const projectHomeUrl = 'https://bareboat-necessities.github.io/';
-export const siteLogoUrl = `${projectHomeUrl}images/bareboat-necessities-logo.svg`;
-
-export function githubNewDiscussionUrl(category?: string): string {
-	const { owner, name } = forumConfig.repo;
-	const url = new URL(`https://github.com/${owner}/${name}/discussions/new`);
-	if (!category) return `${url.href}/choose`;
-	url.searchParams.set('category', category);
-	return url.href;
-}

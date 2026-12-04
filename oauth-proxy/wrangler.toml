@@ -1,7 +1,14 @@
-name = "bbn-community-sign-in"
+name = "discussion-kit-sign-in"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 keep_vars = true
 
-[vars]
-GITHUB_REDIRECT_URI = "https://bareboat-necessities.github.io/community/auth/callback"
+# Set your GitHub App client ID and forum callback here or in your Worker settings.
+# [vars]
+# GITHUB_CLIENT_ID = "your-app-client-id"
+# GITHUB_REDIRECT_URI = "https://example-org.github.io/project-forum/auth/callback"
+
+# Optional attachment storage.
+# [[r2_buckets]]
+# binding = "BUCKET"
+# bucket_name = "your-attachment-bucket"

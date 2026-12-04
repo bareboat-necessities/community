@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { githubForumUrl } from '$lib/config';
+	import { githubDiscussionUrl } from '$lib/config';
 	import type { DiscussionListItem } from '$lib/github/types';
 	import { canManageDiscussionPins, rememberPinManagementVisit } from '$lib/ui.svelte';
 
@@ -24,7 +24,7 @@
 
 {#if canManageDiscussionPins()}
 	<a
-		href={`${githubForumUrl}/${discussion.number}`}
+		href={githubDiscussionUrl(discussion.number)}
 		target="_blank"
 		rel="noopener noreferrer"
 		aria-label={`${label} for ${discussion.title} (opens in a new tab)`}

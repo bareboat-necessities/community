@@ -1,27 +1,72 @@
-# Bareboat Necessities Community
+# Discussion Kit
 
-[Open the forum](https://bareboat-necessities.github.io/community/)
+Discussion Kit is a reusable forum for an existing GitHub Discussions repository. It serves a static front end and uses GitHub for discussions, comments, and permissions. A forum can be deployed in the Discussions repository or in a separate repository under any GitHub account or organization.
 
-The forum uses [Discussion Kit](https://github.com/NotReeceHarris/discussion-kit) to browse and search the existing [Bareboat Necessities GitHub Discussions](https://github.com/orgs/bareboat-necessities/discussions). Visitors can read the discussions without an account. With [GitHub App sign-in](oauth-proxy/README.md) configured, they can start discussions and post replies directly in the forum.
+## Set up a forum
 
-## How updates reach the site
+1. Fork or copy this repository and clone your copy. Enable **Discussions** on the repository whose discussions you want to show. [GitHub Discussions setup](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/enabling-or-disabling-github-discussions-for-a-repository)
+2. Update [`forum.config.ts`](forum.config.ts) for your project. The app uses `repo.owner` and `repo.name` when configured, then fills missing values from `DISCUSSIONS_REPOSITORY`, then from the repository that builds the site in GitHub Actions.
+3. Use Node.js 24 to install dependencies and start the app. If the config leaves the Discussions repository unset, pass its name as shown below.
 
-The [source repository](https://github.com/bareboat-necessities/lysmarine_gen) owns both the original discussions and the read-only archive. Its [archive workflow](https://github.com/bareboat-necessities/lysmarine_gen/actions/workflows/discussion-archive.yml) refreshes the public `discussion-archive` branch when a discussion or comment changes and every six hours. The periodic run picks up reactions and missed events. You can also run the workflow manually from its Actions page.
+   ```sh
+   npm ci
+   VITE_DISCUSSIONS_REPOSITORY=your-org/your-project npm run dev
+   ```
 
-The browser loads the public index and fetches a thread when opened. It shows the date of the last successful sync in the footer. Search covers discussion titles, opening posts, comments, and replies. The navigation uses the GitHub sections recorded in the archive, with the section order in `forum.config.ts` available for older snapshots. GitHub's CDN can take a few minutes to reflect a new snapshot.
+4. Choose how visitors sign in. The starter accepts a fine-grained personal access token for the Discussions repository. Set up a GitHub App to give visitors a **Sign in with GitHub** flow. [GitHub App and OAuth proxy setup](oauth-proxy/README.md)
+5. To let anyone browse without signing in, install the optional archive workflow in the public Discussions repository and set `archive: { enabled: true, dataBranch: 'discussion-archive' }` in your forum configuration. [Public archive setup](docs/archive.md)
 
-## Develop and deploy
+## Branding and discussion settings
 
-Use Node.js 22 or later.
+Keep your settings in `forum.config.ts` or create a TypeScript deployment profile and select it with `FORUM_CONFIG`. Both use `defineForumConfig`, which provides type hints and makes omitted settings inherit defaults. [Configuration schema](src/lib/config/schema.ts) · [Example deployment profile](deployments/bareboat-necessities.ts)
+
+```ts
+import { defineForumConfig } from './src/lib/config/schema';
+
+export default defineForumConfig({
+	site: { name: 'Your Project Community', description: 'Ask questions and share ideas.' },
+	repo: { owner: 'your-org', name: 'your-project' }
+});
+```
+
+| Setting | What it controls |
+| --- | --- |
+| `site.name`, `site.headerName`, `site.description` | Page titles, header label, and home page description. `headerName` falls back to `name`. |
+| `site.homeUrl`, `site.footer`, `site.sourceUrl` | Project home link, footer label, and site source link. The source link defaults to the deployment repository in GitHub Actions. |
+| `site.logoUrl`, `site.heroImageUrl`, `theme` | Header logo and browser icon, home page background image, and light or dark colors. Use absolute web URLs for images. |
+| `nav` | Links in the header. |
+| `repo.owner`, `repo.name`, `repo.discussionBoardUrl` | The Discussions repository and an optional separate board for **Browse on GitHub**. Discussion links still use the Discussions repository. |
+| `content.sections`, `content.topics` | Category grouping, visibility, and posting options. Put categories that need GitHub's editor in `content.topics.githubOnly`. |
+| `auth`, `archive` | Sign-in methods, optional attachment endpoint, and public snapshot settings. |
+
+## Deploy to GitHub Pages
+
+If you forked the repository, enable workflows in its **Actions** tab. In the deployment repository, open **Settings → Pages** and set the publishing source to **GitHub Actions**. The included workflow checks types, runs tests, and publishes the static site from the repository's default branch. You can also run **Deploy community site** manually. [Actions in forks](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflows-in-forked-repositories) · [GitHub Pages publishing setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+
+Set optional repository variables in **Settings → Secrets and variables → Actions → Variables**. Rebuild the site after changing them. [GitHub Actions variables](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables)
+
+| Repository variable | Value |
+| --- | --- |
+| `DISCUSSIONS_REPOSITORY` | Source in `owner/repository` form, such as `your-org/your-project`. The build passes it as `VITE_DISCUSSIONS_REPOSITORY`. |
+| `FORUM_CONFIG` | Path to a TypeScript profile relative to the deployment repository, such as `deployments/project-forum.ts`. Omit to use `forum.config.ts`. |
+| `PAGES_BASE_PATH` | Override for the public URL path. Project sites default to `/repository`, and `owner.github.io` repositories default to `/`. Set `/` for a custom domain that serves the forum at its root. |
+| `DISCUSSIONS_APP_CLIENT_ID` | GitHub App client ID for browser sign-in. |
+| `DISCUSSIONS_OAUTH_PROXY_URL` | Token exchange endpoint for the GitHub App. |
+| `DISCUSSIONS_ATTACHMENT_URL` | Optional attachment upload endpoint. |
+
+The OAuth and attachment variables provide defaults for any selected profile. Explicit `auth.oauth` settings in the profile take precedence. Put the GitHub App client secret on the OAuth proxy only. The built site and any Vite variables prefixed with `VITE_` are public. [OAuth and attachment configuration](oauth-proxy/README.md)
+
+## Develop
 
 ```sh
 npm ci
-npm run dev
 npm run check
 npm run test:coverage
-BASE_PATH=/community npm run build
+VITE_DISCUSSIONS_REPOSITORY=your-org/your-project npm run build
 ```
 
-`forum.config.ts` contains the branding, source repository, and archive branch. Site changes on `main` are tested and deployed to GitHub Pages by `Deploy community site`. Discussion updates flow from the archive automatically without a new site deployment.
+Set `FORUM_CONFIG` to select a profile locally. Set `BASE_PATH` when testing a deployment under a subpath, and use the same `BASE_PATH` when running `npm run preview`. The static build is written to `build/`. [Architecture and feature documentation](docs/README.md)
 
-This site is based on [Discussion Kit](https://github.com/NotReeceHarris/discussion-kit/tree/1971c4352e490575811586718381779cc7c420dc), distributed under the [GNU GPL v3](LICENSE). The logo and dock photograph are served from the [Bareboat Necessities website](https://bareboat-necessities.github.io/).
+## License
+
+Based on [Discussion Kit by Reece Harris](https://github.com/NotReeceHarris/discussion-kit/tree/1971c4352e490575811586718381779cc7c420dc), distributed under the [GNU GPL v3](LICENSE).

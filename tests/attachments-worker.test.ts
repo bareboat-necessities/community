@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../oauth-proxy/worker.js';
 
-const origin = 'https://bareboat-necessities.github.io';
+const origin = 'https://forum.example';
 const proxy = 'https://uploads.example';
 const uploadUrl = `${proxy}/attachments`;
 const token = 'ghu_example';
 const userId = 123;
 const env = {
-	GITHUB_REDIRECT_URI: `${origin}/community/auth/callback`,
+	GITHUB_REDIRECT_URI: `${origin}/auth/callback`,
 	GITHUB_CLIENT_ID: 'cid',
 	GITHUB_CLIENT_SECRET: 'secret'
 };
@@ -96,7 +96,7 @@ describe('discussion attachments', () => {
 	it('preserves the service landing and reports both features on health', async () => {
 		const landing = await worker.fetch(new Request(proxy), env);
 		expect(landing.status).toBe(200);
-		expect(await landing.text()).toContain('Community GitHub sign-in');
+		expect(await landing.text()).toBe('Discussion Kit GitHub sign-in');
 		const health = async (settings: typeof env & { BUCKET?: typeof bucket }) => worker.fetch(new Request(`${proxy}/health`), settings);
 		expect(await (await health(env)).json()).toEqual({ ready: true, attachmentsReady: false });
 		expect(await (await health({ ...env, BUCKET: bucket })).json()).toEqual({ ready: true, attachmentsReady: true });
@@ -131,7 +131,7 @@ describe('discussion attachments', () => {
 				Authorization: `Basic ${btoa('cid:secret')}`,
 				Accept: 'application/vnd.github+json',
 				'Content-Type': 'application/json',
-				'User-Agent': 'Bareboat-Necessities-Community'
+				'User-Agent': 'Discussion-Kit'
 			},
 			body: JSON.stringify({ access_token: token })
 		});

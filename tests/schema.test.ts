@@ -54,27 +54,25 @@ describe('applyRepoFallback', () => {
 	it('fills empty owner/name from "owner/name"', () => {
 		const cfg = mergeConfig({});
 		applyRepoFallback(cfg, 'octocat/hello');
-		expect(cfg.repo).toEqual({ owner: 'octocat', name: 'hello' });
+		expect(cfg.repo).toEqual({ owner: 'octocat', name: 'hello', discussionBoardUrl: '' });
 	});
 
 	it('keeps explicitly configured values', () => {
 		const cfg = mergeConfig({ repo: { owner: 'me', name: 'mine' } });
 		applyRepoFallback(cfg, 'octocat/hello');
-		expect(cfg.repo).toEqual({ owner: 'me', name: 'mine' });
+		expect(cfg.repo).toEqual({ owner: 'me', name: 'mine', discussionBoardUrl: '' });
 	});
 
 	it('fills only the missing half', () => {
 		const cfg = mergeConfig({ repo: { owner: 'me' } });
 		applyRepoFallback(cfg, 'octocat/hello');
-		expect(cfg.repo).toEqual({ owner: 'me', name: 'hello' });
+		expect(cfg.repo).toEqual({ owner: 'me', name: 'hello', discussionBoardUrl: '' });
 	});
 
-	it('does nothing for a malformed repository string', () => {
+	it.each(['not-a-repo', '', 'octocat/.', 'octocat/..', 'octocat/repo/extra'])('ignores malformed repository %j', (repository) => {
 		const cfg = mergeConfig({});
-		applyRepoFallback(cfg, 'not-a-repo');
-		expect(cfg.repo).toEqual({ owner: '', name: '' });
-		applyRepoFallback(cfg, '');
-		expect(cfg.repo).toEqual({ owner: '', name: '' });
+		applyRepoFallback(cfg, repository);
+		expect(cfg.repo).toEqual({ owner: '', name: '', discussionBoardUrl: '' });
 	});
 });
 

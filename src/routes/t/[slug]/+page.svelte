@@ -7,9 +7,9 @@
 	import { auth } from '$lib/github/auth.svelte';
 	import { loadOverview, ui } from '$lib/ui.svelte';
 
-	const slug = $derived(page.params.slug);
+	const slug = $derived(page.params.slug ?? '');
 	const category = $derived(ui.categories.find((item) => item.slug === slug));
-	const nativeComposer = $derived(auth.canSignIn && slug !== 'polls');
+	const nativeComposer = $derived(auth.canSignIn && !forumConfig.content.topics.githubOnly.includes(slug));
 	const pins = $derived(ui.pinned.filter((post) => post.category.slug === slug));
 	const discussions = $derived((ui.home?.nodes ?? []).filter((post) => post.category.slug === slug));
 </script>

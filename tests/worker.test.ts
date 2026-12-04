@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import worker from '../oauth-proxy/worker.js';
 
-const origin = 'https://bareboat-necessities.github.io';
+const origin = 'https://example-org.github.io';
 const env = {
-	GITHUB_REDIRECT_URI: `${origin}/community/auth/callback`,
+	GITHUB_REDIRECT_URI: `${origin}/project-forum/auth/callback`,
 	GITHUB_CLIENT_ID: 'cid',
 	GITHUB_CLIENT_SECRET: 'secret'
 };

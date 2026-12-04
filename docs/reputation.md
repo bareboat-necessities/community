@@ -1,57 +1,28 @@
-# Reputation system
+# Reputation
 
-Optional (off by default). Users earn rep for forum activity; topics can require a minimum rep to post — a middle ground between fully open topics and maintainer-only announcements. Enabled and tuned entirely from [`forum.config.ts`](../forum.config.ts):
+The forum can display reputation next to usernames and use it to limit which topics appear in the discussion composer. Reputation is off by default. Enable it in your forum config when your project publishes a ledger. [Configuration schema](../src/lib/config/schema.ts)
 
 ```ts
 rep: {
 	enabled: true,
+	dataBranch: 'reputation-data',
 	gains: { post: 5, comment: 2, answerAccepted: 15 },
-	dailyCaps: { post: 25, comment: 10 },  // rep per UTC day, 0 = uncapped
-	topics: { showcase: 50 },              // slug → min rep to post
-	onViolation: 'move',                   // 'move' | 'lock' | 'delete'
-	fallbackTopic: 'general'
+	dailyCaps: { post: 25, comment: 10 },
+	topics: { showcase: 50 }
 }
 ```
 
-## Earning rep
+## Publish a ledger
 
-| Action | Default rep | Daily cap |
-| --- | --- | --- |
-| Creating a post | +5 | 25/day |
-| Commenting or replying | +2 | 10/day |
-| Having an answer accepted | +15 | never capped |
+Run your own ledger producer in the Discussions repository. The archive template publishes discussion and comment snapshots. Reputation data has its own `rep.dataBranch` setting and requires a separate producer. [Public archive setup](archive.md)
 
-Design notes:
+| Path on `rep.dataBranch` | Contents |
+| --- | --- |
+| `profiles/index.json` | `version`, `updatedAt`, and a `users` map of lowercase GitHub logins to reputation totals. |
+| `profiles/<login>/rep.json` | Optional profile details with `rep`, `updatedAt`, and a `breakdown` of post, comment, and accepted-answer counts. Use a lowercase login for the path. |
 
-- **Rep is a pure function of forum activity.** The [data-sync workflow](data-sync.md) recomputes the entire ledger from scratch on every run ([`src/lib/rep/engine.ts`](../src/lib/rep/engine.ts) — unit-tested at 100 % coverage). There are no increments to lose or corrupt, and deleting content automatically removes the rep it granted.
-- **Daily caps** bucket per user, per UTC day, per action type, applied in chronological order so the result is deterministic regardless of scan order. They exist to blunt farming: past the cap, more spam earns nothing.
-- **Accepted answers are uncapped** because someone *else* grants them — the one signal that can't be self-farmed.
-- Logins are lowercased everywhere (GitHub treats them case-insensitively).
+The reputation engine can calculate the ledger from dated activity records. It applies daily caps in chronological order, using UTC dates. The default award is 5 points for a discussion, 2 for a comment or reply, and 15 for an accepted answer. Accepted answers have no daily cap. [Reputation engine](../src/lib/rep/engine.ts)
 
-## Where rep is stored and shown
+## Topic rules
 
-The workflow writes to the `data` branch:
-
-- `profiles/index.json` — compact `login → rep` map. One fetch powers every rep chip next to usernames in lists, comments, and threads.
-- `profiles/<login>/rep.json` — per-user detail: total rep plus a raw action breakdown (`post` / `comment` / `answerAccepted` counts).
-
-The SPA shows rep next to usernames (beside badges), on profile pages (before the post/comment counters), and uses it to gate the topic picker. Before the first sync lands, everyone displays **0 rep**.
-
-## Gating and enforcement
-
-Two layers, one honest limitation:
-
-1. **UI gating (soft).** Gated topics disappear from the `/new` topic picker and show a "Requires N rep" chip on their topic page. This gate *fails open* while the rep data hasn't loaded — the UI is a mirror, not the enforcer.
-2. **Workflow enforcement (authoritative, but reactive).** GitHub has no pre-post hook, so a low-rep user can momentarily post into a gated topic straight on github.com. Each sync run sweeps posts from the **last 48 hours** in gated topics and moderates violations per `onViolation`:
-   - `move` (default): move to `fallbackTopic` + explanatory bot comment — non-destructive
-   - `lock`: comment + lock the thread
-   - `delete`: remove the discussion entirely
-
-   A post's own rep gain is excluded when checking its own gate (otherwise a `+5` post could clear a 5-rep threshold by existing).
-
-**Exemptions**: users with push access (`exemptMaintainers`, default on) and everyone in `admins.logins`.
-
-## Caveats
-
-- Rep display lags the CDN cache (~5 min) and the sweep window is 48 h — a maintainer moving a violating post *back* into a gated topic within that window will see the workflow move it out again.
-- Farming resistance comes from cap/weight tuning, not structure. If a community finds a loophole, tune `gains`/`dailyCaps` rather than expecting the engine to catch intent.
+`rep.topics` maps a category slug to the minimum required reputation. The forum applies this rule in its composer once the ledger is available. Configured administrators and, by default, repository maintainers are exempt. Posting directly on GitHub remains subject to GitHub's permissions. Enforcing a reputation rule on GitHub itself requires a separate moderation integration.

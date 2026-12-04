@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Comment, Discussion, Reply } from '$lib/github/types';
 
-const { mockConfig } = vi.hoisted(() => ({ mockConfig: { repo: { owner: 'BBN', name: 'Forum' } } }));
+const { mockConfig } = vi.hoisted(() => ({ mockConfig: { repo: { owner: 'ExampleOrg', name: 'Forum' } } }));
 vi.mock('$lib/config', () => ({ forumConfig: mockConfig }));
 
 let deletions: typeof import('$lib/discussion-deletions');
@@ -21,7 +21,7 @@ function comment(id: string, nodes: Reply[] = [], totalCount = nodes.length): Co
 function thread(nodes: Comment[], totalCount = nodes.length): Discussion {
 	return {
 		id: 'D_discussion', number: 5, title: 'Discussion', body: 'Content', bodyHTML: '<p>Content</p>',
-		url: 'https://github.com/bbn/forum/discussions/5', createdAt: '2026-11-01T12:00:00Z',
+		url: 'https://github.com/exampleorg/forum/discussions/5', createdAt: '2026-11-01T12:00:00Z',
 		lastEditedAt: null, upvoteCount: 1, viewerHasUpvoted: true, locked: false, author: null,
 		category: { id: 'category', name: 'General', slug: 'general', emojiHTML: '', description: null, isAnswerable: true },
 		reactionGroups: [], comments: { nodes, totalCount, pageInfo: { endCursor: 'cursor', hasNextPage: true } }
@@ -30,7 +30,7 @@ function thread(nodes: Comment[], totalCount = nodes.length): Discussion {
 
 beforeEach(async () => {
 	localStorage.clear();
-	mockConfig.repo = { owner: 'BBN', name: 'Forum' };
+	mockConfig.repo = { owner: 'ExampleOrg', name: 'Forum' };
 	vi.resetModules();
 	deletions = await import('$lib/discussion-deletions');
 });
@@ -56,8 +56,8 @@ describe('deletion markers', () => {
 	});
 
 	it('uses separate keys so another tab can record independent items', () => {
-		localStorage.setItem('dk:deleted:v1:bbn/forum:discussion:6', '1');
-		localStorage.setItem('dk:deleted:v1:bbn/forum:comment:c', '1');
+		localStorage.setItem('dk:deleted:v1:exampleorg/forum:discussion:6', '1');
+		localStorage.setItem('dk:deleted:v1:exampleorg/forum:comment:c', '1');
 		deletions.rememberDeletedDiscussion(5);
 		deletions.rememberDeletedComment('b');
 		expect(deletions.isDeletedDiscussion(6)).toBe(true);
@@ -112,7 +112,7 @@ describe('applyDiscussionDeletions', () => {
 
 	it('scrubs a marked parent with live replies, preserving the thread and its total once', () => {
 		const survivor = reply('keep-reply');
-		const authorUrl = 'https://github.com/bbn/forum/discussions/5#discussioncomment-1';
+		const authorUrl = 'https://github.com/exampleorg/forum/discussions/5#discussioncomment-1';
 		const original = { ...comment('parent', [survivor, reply('remove-reply')]), url: authorUrl, isMinimized: true };
 		const discussion = thread([original]);
 		deletions.rememberDeletedComment('parent');

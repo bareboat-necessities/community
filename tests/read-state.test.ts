@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockConfig } = vi.hoisted(() => ({ mockConfig: { repo: { owner: 'BBN', name: 'Forum' } } }));
+const { mockConfig } = vi.hoisted(() => ({ mockConfig: { repo: { owner: 'ExampleOrg', name: 'Forum' } } }));
 vi.mock('$lib/config', () => ({ forumConfig: mockConfig }));
 
 const first = { id: 'D_one', createdAt: '2026-12-01T10:15:00Z' };
 const reply = { ...first, updatedAt: '2026-12-01T11:20:00Z' };
 const second = { ...first, id: 'D_two' };
-const guestKey = 'dk:read:v1:bbn/forum:guest:D_one';
-const guestBulkKey = 'dk:read:v1:bbn/forum:bulk-read:guest';
+const guestKey = 'dk:read:v1:exampleorg/forum:guest:D_one';
+const guestBulkKey = 'dk:read:v1:exampleorg/forum:bulk-read:guest';
 const noon = Date.parse('2026-12-01T12:00:00Z');
 let readState: typeof import('$lib/read-state.svelte').readState;
 
 beforeEach(async () => {
 	localStorage.clear();
-	mockConfig.repo = { owner: 'BBN', name: 'Forum' };
+	mockConfig.repo = { owner: 'ExampleOrg', name: 'Forum' };
 	vi.resetModules();
 	({ readState } = await import('$lib/read-state.svelte'));
 });
@@ -70,7 +70,7 @@ describe('readState', () => {
 		expect(readState.isUnread(reply)).toBe(true);
 
 		vi.resetModules();
-		mockConfig.repo = { owner: 'BBN', name: 'Another' };
+		mockConfig.repo = { owner: 'ExampleOrg', name: 'Another' };
 		const otherForum = (await import('$lib/read-state.svelte')).readState;
 		otherForum.setAccount(null);
 		expect(otherForum.isUnread(first)).toBe(true);
@@ -150,7 +150,7 @@ describe('readState', () => {
 		expect(nextVisit.isUnread(first)).toBe(true);
 
 		vi.resetModules();
-		mockConfig.repo = { owner: 'BBN', name: 'Another' };
+		mockConfig.repo = { owner: 'ExampleOrg', name: 'Another' };
 		const otherForum = (await import('$lib/read-state.svelte')).readState;
 		otherForum.setAccount('tess');
 		expect(otherForum.isUnread(first)).toBe(true);

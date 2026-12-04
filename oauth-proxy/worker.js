@@ -75,7 +75,7 @@ async function attachmentUser(request, env) {
 				Authorization: `Basic ${btoa(`${env.GITHUB_CLIENT_ID}:${env.GITHUB_CLIENT_SECRET}`)}`,
 				Accept: 'application/vnd.github+json',
 				'Content-Type': 'application/json',
-				'User-Agent': 'Bareboat-Necessities-Community'
+				'User-Agent': 'Discussion-Kit'
 			},
 			body: JSON.stringify({ access_token: token })
 		});
@@ -218,7 +218,7 @@ export default {
 		const isUpload = pathname === '/attachments';
 		if (pathname !== '/' && pathname !== '/exchange' && !isUpload) return new Response(null, { status: 404 });
 		if (pathname === '/' && request.method === 'GET' && !request.headers.has('Origin')) {
-			return new Response('Bareboat Necessities Community GitHub sign-in', {
+			return new Response('Discussion Kit GitHub sign-in', {
 				headers: { 'Content-Type': 'text/plain; charset=utf-8' }
 			});
 		}

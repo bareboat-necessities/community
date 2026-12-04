@@ -12,7 +12,7 @@
 	import ReactionBar from '$lib/components/ReactionBar.svelte';
 	import SignInPrompt from '$lib/components/SignInPrompt.svelte';
 	import UserBadges from '$lib/components/UserBadges.svelte';
-	import { forumConfig, githubForumUrl } from '$lib/config';
+	import { forumConfig, githubDiscussionUrl, githubForumUrl } from '$lib/config';
 	import { applyDiscussionDeletions, isDeletedDiscussion, rememberDeletedComment, rememberDeletedDiscussion } from '$lib/discussion-deletions';
 	import { applyDiscussionEdit, rememberDiscussionEdit } from '$lib/discussion-edits';
 	import {
@@ -96,7 +96,7 @@
 	const article = $derived(discussion ? isArticle(discussion.body) : false);
 	const canEdit = $derived(auth.signedIn && !navigating.to && discussion?.number === number && discussion?.viewerCanUpdate === true);
 	const canModerate = $derived(auth.signedIn && verifiedForModeration && !loading && !navigating.to && number !== null && discussion?.number === number);
-	const githubThreadUrl = $derived(number === null ? githubForumUrl : `${githubForumUrl}/${number}`);
+	const githubThreadUrl = $derived(number === null ? githubForumUrl : githubDiscussionUrl(number));
 
 	const reportUrl = $derived(
 		`https://github.com/contact/report-content?content_url=${encodeURIComponent(githubThreadUrl)}`

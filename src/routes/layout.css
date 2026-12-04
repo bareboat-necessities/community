@@ -208,7 +208,7 @@ body {
 .community-hero {
 	background-color: #142f3a;
 	background-image: linear-gradient(90deg, #0b202af5 0%, #102a36df 37%, #102a3660 76%),
-		url('https://bareboat-necessities.github.io/images/dockline.jpg');
+		var(--forum-hero-image, none);
 	background-position: center, 70% 53%;
 	background-size: cover;
 }
@@ -216,7 +216,7 @@ body {
 @media (max-width: 40rem) {
 	.community-hero {
 		background-image: linear-gradient(90deg, #0b202aef, #102a369e),
-			url('https://bareboat-necessities.github.io/images/dockline.jpg');
+			var(--forum-hero-image, none);
 		background-position: center, 65% 50%;
 	}
 }

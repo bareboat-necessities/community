@@ -6,6 +6,7 @@
  * cache and the caller. Entries are:
  *
  *  - versioned    — a schema bump invalidates every old entry
+ *  - repo-scoped  — forums on the same origin keep separate snapshots
  *  - user-scoped  — responses contain viewer-specific fields (reactions,
  *                   permissions), so entries are keyed by the signed-in login
  *                   and wiped on sign-out
@@ -16,15 +17,18 @@
 import { forumConfig } from './config';
 
 /** Bump when the shape of cached GraphQL data changes */
-const VERSION = 3;
+const VERSION = 4;
 const BASE = 'dk:cache:';
-const PREFIX = `${BASE}v${VERSION}:`;
+const { owner, name } = forumConfig.repo;
+const REPOSITORY_PREFIX = `${BASE}${owner.toLowerCase()}/${name.toLowerCase()}:`;
+const PREFIX = `${REPOSITORY_PREFIX}v${VERSION}:`;
+const LEGACY_KEY = /^dk:cache:v\d+:/;
 
-let scope = 'anon';
+let scope = 'guest';
 
 /** Isolate cache entries per signed-in user (null → anonymous). */
 export function setCacheScope(login: string | null): void {
-	scope = login ?? 'anon';
+	scope = login === null ? 'guest' : `account:${login.toLowerCase()}`;
 }
 
 function storageKey(key: string): string {
@@ -71,12 +75,16 @@ export function writeCache<T>(key: string, data: T): void {
 	}
 }
 
-/** Remove the oldest half of all cache entries (any scope/version). */
+function canEvict(key: string): boolean {
+	return key.startsWith(REPOSITORY_PREFIX) || LEGACY_KEY.test(key);
+}
+
+/** Remove the oldest half of this repository's entries and old unscoped entries. */
 function prune(): void {
 	const entries: [string, number][] = [];
 	for (let i = 0; i < localStorage.length; i++) {
 		const key = localStorage.key(i)!;
-		if (!key.startsWith(BASE)) continue;
+		if (!canEvict(key)) continue;
 		let t = 0;
 		try {
 			t = (JSON.parse(localStorage.getItem(key)!) as Entry<unknown>).t ?? 0;
@@ -99,10 +107,10 @@ export function invalidateCache(prefix: string): void {
 	}
 }
 
-/** Drop every cache entry for every user and version (used on sign-out). */
+/** Drop this repository's cache and old unscoped entries on sign-out. */
 export function clearCache(): void {
 	for (const key of Object.keys(localStorage)) {
-		if (key.startsWith(BASE)) localStorage.removeItem(key);
+		if (canEvict(key)) localStorage.removeItem(key);
 	}
 }
 

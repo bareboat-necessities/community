@@ -37,12 +37,22 @@ export interface DiscussionSection {
 
 export interface ForumConfig {
 	site: {
-		/** Forum name, shown in the header and page titles */
+		/** Forum name, shown in page titles and used as the default header label */
 		name: string;
+		/** Short header label, defaults to site.name */
+		headerName: string;
 		/** Short tagline shown on the home page */
 		description: string;
-		/** Optional emoji used as the header logo instead of the default icon */
+		/** Optional emoji logo */
 		logo: string;
+		/** Project website, defaults to the Discussions repository */
+		homeUrl: string;
+		/** Optional image URL for the header and browser icon */
+		logoUrl: string;
+		/** Optional background image URL for the home page */
+		heroImageUrl: string;
+		/** Source code URL, defaults to the repository that deploys the site */
+		sourceUrl: string;
 		/** Optional footer line (supports no markup, plain text) */
 		footer: string;
 	};
@@ -54,6 +64,8 @@ export interface ForumConfig {
 		 */
 		owner: string;
 		name: string;
+		/** Optional GitHub Discussions board for the Browse on GitHub link */
+		discussionBoardUrl: string;
 	};
 	/** Extra links shown in the header next to the logo */
 	nav: NavLink[];
@@ -108,6 +120,8 @@ export interface ForumConfig {
 			include: string[];
 			/** Hide these category slugs */
 			exclude: string[];
+			/** Category slugs that use GitHub's editor to start a discussion */
+			githubOnly: string[];
 			/**
 			 * Category slugs that only repository maintainers can post in
 			 * (GitHub's "announcement" format categories). The API doesn't expose
@@ -203,13 +217,19 @@ export function defineForumConfig(config: UserForumConfig): UserForumConfig {
 export const defaultConfig: ForumConfig = {
 	site: {
 		name: 'Discussion Kit',
+		headerName: '',
 		description: 'A community forum powered by GitHub Discussions',
 		logo: '',
+		homeUrl: '',
+		logoUrl: '',
+		heroImageUrl: '',
+		sourceUrl: '',
 		footer: ''
 	},
 	repo: {
 		owner: '',
-		name: ''
+		name: '',
+		discussionBoardUrl: ''
 	},
 	nav: [],
 	auth: {
@@ -230,7 +250,7 @@ export const defaultConfig: ForumConfig = {
 			enabled: true,
 			marker: '<!-- dk:article -->'
 		},
-		topics: { include: [], exclude: [], restricted: [] }
+		topics: { include: [], exclude: [], githubOnly: [], restricted: [] }
 	},
 	features: {
 		search: true,
@@ -289,11 +309,56 @@ export function mergeConfig(user: UserForumConfig): ForumConfig {
  */
 export function applyRepoFallback(config: ForumConfig, repository: string): void {
 	if (config.repo.owner && config.repo.name) return;
-	const [owner, name] = repository.split('/');
-	if (owner && name) {
-		config.repo.owner ||= owner;
-		config.repo.name ||= name;
+	const parts = parseRepository(repository);
+	if (!parts) return;
+	config.repo.owner ||= parts.owner;
+	config.repo.name ||= parts.name;
+}
+
+function parseRepository(repository: string): { owner: string; name: string } | null {
+	const parts = /^([a-z\d-]+)\/([a-z\d_.-]+)$/i.exec(repository.trim());
+	if (!parts || parts[2] === '.' || parts[2] === '..') return null;
+	return { owner: parts[1], name: parts[2] };
+}
+
+function repositoryUrl(repository: string): string {
+	const parts = parseRepository(repository);
+	return parts ? `https://github.com/${parts.owner}/${parts.name}` : '';
+}
+
+function webUrl(value: string): string {
+	try {
+		const url = new URL(value);
+		return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password ? url.href : '';
+	} catch {
+		return '';
 	}
+}
+
+/** Resolve public links without conflating the frontend and Discussions repositories. */
+export function resolveForumUrls(config: ForumConfig, deploymentRepository: string, fallbackLogo: string) {
+	const discussionRepository = repositoryUrl(`${config.repo.owner}/${config.repo.name}`);
+	const githubRepositoryDiscussionsUrl = discussionRepository ? `${discussionRepository}/discussions` : 'https://github.com/';
+
+	return {
+		configIncomplete: !discussionRepository,
+		githubRepositoryDiscussionsUrl,
+		githubForumUrl: webUrl(config.repo.discussionBoardUrl) || githubRepositoryDiscussionsUrl,
+		projectHomeUrl: webUrl(config.site.homeUrl) || discussionRepository || githubRepositoryDiscussionsUrl,
+		siteLogoUrl: webUrl(config.site.logoUrl) || fallbackLogo,
+		heroImageUrl: webUrl(config.site.heroImageUrl),
+		siteSourceUrl: webUrl(config.site.sourceUrl) || repositoryUrl(deploymentRepository),
+		githubDiscussionUrl(number: number): string {
+			return discussionRepository ? `${githubRepositoryDiscussionsUrl}/${number}` : githubRepositoryDiscussionsUrl;
+		},
+		githubNewDiscussionUrl(category?: string): string {
+			if (!discussionRepository) return githubRepositoryDiscussionsUrl;
+			const url = new URL(`${githubRepositoryDiscussionsUrl}/new`);
+			if (!category) return `${url.href}/choose`;
+			url.searchParams.set('category', category);
+			return url.href;
+		}
+	};
 }
 
 const TOKEN_TO_VAR: Record<ThemeToken, string> = {

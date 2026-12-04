@@ -1,35 +1,21 @@
 # Architecture
 
-Discussion Kit is a **fully client-side SvelteKit SPA with no backend and no database**. GitHub Discussions is the data store, the GitHub GraphQL API is the data layer, and GitHub Pages serves the static build.
+Discussion Kit is a client-side SvelteKit application. GitHub holds discussion content and permissions. A static host serves the built forum, and the browser reads and writes live discussion data through GitHub's GraphQL API.
 
+```mermaid
+flowchart LR
+    Site["Static site"] --> Browser["Browser"]
+    Browser --> GitHub["GitHub Discussions API"]
+    Browser --> Archive["Public archive branch"]
+    Browser --> Proxy["Optional OAuth proxy"]
 ```
-┌────────────────────┐         GraphQL (auth required)        ┌──────────────────┐
-│  Browser (SPA)     │ ─────────────────────────────────────► │  GitHub API      │
-│  SvelteKit static  │                                        │  (Discussions)   │
-│  build on Pages    │ ◄───────────────────────────────────── │                  │
-└────────────────────┘         raw file fetch (no auth)       └──────────────────┘
-          ▲                                                            ▲
-          │              ┌──────────────────┐   scans + writes         │
-          └───reads──────│  `data` branch   │◄────── GitHub Actions ───┘
-                         │  (machine-owned) │        (data-sync.yml)
-                         └──────────────────┘
-```
+
+The deployment repository holds the site code and Pages workflow. The Discussions repository holds the content and, if enabled, its public archive. The two roles can point to the same repository or different repositories. [Project setup](../README.md)
 
 ## Core pieces
 
-- **Routing / pages** (`src/routes/`) — home feed, topic pages (`/t/[slug]`), threads (`/d/[number]`), user profiles (`/u/[login]`), search, new-post composer. The build is a static SPA (`adapter-static` with a `404.html` fallback), so dynamic routes work on GitHub Pages via the client router.
-- **API layer** (`src/lib/github/api.ts`) — every GraphQL query/mutation the app makes. Discussions, comments, reactions, upvotes, search, markdown rendering, and user profiles. Responses GitHub can't be fully trusted on (per-user activity scoping) are re-filtered client-side.
-- **Auth** (`src/lib/github/auth.svelte.ts`) — each visitor authenticates with *their own* GitHub account, either by pasting a fine-grained PAT or via OAuth through a tiny Cloudflare Worker proxy (`oauth-proxy/`) that holds the client secret. Tokens live in `localStorage` only and are sent solely to `api.github.com`.
-- **Cache** (`src/lib/cache.ts`) — stale-while-revalidate over `localStorage`: pages paint instantly from the last known data while a background request refreshes them. Entries are versioned, scoped per signed-in user, and wiped on sign-out.
-- **Config** (`forum.config.ts` + `src/lib/config/schema.ts`) — everything is optional and deep-merged over defaults; the repo can be auto-detected from the Actions build environment so forks deploy with zero code changes.
-- **Machine-written data** (the `data` branch) — reputation files and the cold-store archive, maintained by GitHub Actions and read by the SPA over raw URLs. See [Data syncing](data-sync.md).
-
-## Trust model
-
-- GitHub enforces all permissions server-side (posting, editing, deleting, moderation) — the UI only mirrors them.
-- Post bodies are rendered by GitHub (`bodyHTML`), so markdown rendering and HTML sanitisation are GitHub's, not ours.
-- Anything the workflow writes to the `data` branch is derived and recomputable; nothing on it is hand-edited or authoritative beyond the last sync.
-
-## Why sign-in is required for live data
-
-The GraphQL API refuses anonymous calls and there is no server to hold a shared token. Signed-out visitors either see a sign-in prompt or — when the [archive](archive.md) is enabled — browse a read-only snapshot served from the `data` branch.
+- The static build includes a `404.html` fallback for client-side routes on GitHub Pages. Topic, section, discussion, and profile links use the configured base path. [Route components](../src/routes/)
+- The API client scopes reads and writes to the configured Discussions repository. GitHub supplies rendered discussion and comment HTML, and enforces posting, editing, and moderation permissions. [API client](../src/lib/github/api.ts)
+- Visitors authenticate with their own GitHub account. The browser keeps the resulting token in tab session storage. The optional proxy handles the sign-in exchange and can also accept authenticated uploads. [Sign-in and attachments](../oauth-proxy/README.md)
+- Browser caching displays recent data while a request refreshes it. Cached API results are scoped to the Discussions repository and signed-in account. [Cache](../src/lib/cache.ts)
+- The optional archive workflow generates a read-only snapshot for visitors who are signed out. Signed-in visitors use the live API and can post according to their GitHub permissions. [Archive setup](archive.md)

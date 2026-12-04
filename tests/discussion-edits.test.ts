@@ -3,7 +3,7 @@ import type { DiscussionEdit, DiscussionListItem } from '$lib/github/types';
 
 const { auth, mockConfig } = vi.hoisted(() => ({
 	auth: { viewer: null as { login: string } | null },
-	mockConfig: { cache: { enabled: true, ttlSeconds: 300 } }
+	mockConfig: { repo: { owner: 'example', name: 'forum' }, cache: { enabled: true, ttlSeconds: 300 } }
 }));
 vi.mock('$lib/config', () => ({ forumConfig: mockConfig }));
 vi.mock('$lib/github/auth.svelte', () => ({ auth }));

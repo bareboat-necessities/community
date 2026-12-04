@@ -29,8 +29,8 @@
 
 	const login = $derived(auth.viewer?.login.toLowerCase() ?? null);
 	const topic = $derived(page.url.searchParams.get('topic'));
-	const poll = $derived(topic === 'polls');
-	const categories = $derived(postableCategories().filter((category) => category.slug !== 'polls'));
+	const githubOnly = $derived(topic !== null && forumConfig.content.topics.githubOnly.includes(topic));
+	const categories = $derived(postableCategories().filter((category) => !forumConfig.content.topics.githubOnly.includes(category.slug)));
 	const { groups, ungrouped } = $derived(groupCategories(categories, ui.sections));
 	const initialCategory = $derived(categories.find((category) => category.slug === topic));
 	const sectionId = $derived.by(() => {
@@ -100,7 +100,7 @@
 	}
 
 	function saveCurrentDraft() {
-		if (!login || draftLogin !== login || published !== null || poll || !ui.categoriesLoaded || ui.bootedFromArchive) return;
+		if (!login || draftLogin !== login || published !== null || githubOnly || !ui.categoriesLoaded || ui.bootedFromArchive) return;
 		if (!hasDraft && !lastSavedDraft) return;
 		const draft = draftSnapshot();
 		if (sameDraft(lastSavedDraft, draft)) return;
@@ -155,10 +155,10 @@
 	<title>New discussion · {forumConfig.site.name}</title>
 </svelte:head>
 
-{#if !auth.canSignIn || poll}
-	<h1 class="text-2xl font-semibold">{poll ? 'Create a poll' : 'Start a discussion'}</h1>
-	<a href={githubNewDiscussionUrl(poll ? 'polls' : undefined)} class="mt-4 inline-flex rounded-lg bg-fd-primary px-4 py-2 text-sm font-semibold text-fd-primary-foreground hover:opacity-90">
-		{poll ? 'Create a poll on GitHub' : 'New discussion on GitHub'}
+{#if !auth.canSignIn || githubOnly}
+	<h1 class="text-2xl font-semibold">Start a discussion</h1>
+	<a href={githubNewDiscussionUrl(topic ?? undefined)} class="mt-4 inline-flex rounded-lg bg-fd-primary px-4 py-2 text-sm font-semibold text-fd-primary-foreground hover:opacity-90">
+		New discussion on GitHub
 	</a>
 {:else if auth.loading}
 	<Loading />

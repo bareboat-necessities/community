@@ -6,7 +6,7 @@
 	import DiscussionRow from '$lib/components/DiscussionRow.svelte';
 	import Loading from '$lib/components/Loading.svelte';
 	import SignInPrompt from '$lib/components/SignInPrompt.svelte';
-	import { forumConfig, githubForumUrl } from '$lib/config';
+	import { forumConfig, githubRepositoryDiscussionsUrl } from '$lib/config';
 	import { isDeletedDiscussion } from '$lib/discussion-deletions';
 	import { applyDiscussionEdit } from '$lib/discussion-edits';
 	import { searchDiscussions } from '$lib/github/api';
@@ -20,7 +20,7 @@
 
 	const query = $derived(page.url.searchParams.get('q')?.trim() ?? '');
 	const request = $derived({ query, attempts });
-	const githubSearch = $derived(`${githubForumUrl}?${new URLSearchParams({ discussions_q: query })}`);
+	const githubSearch = $derived(`${githubRepositoryDiscussionsUrl}?${new URLSearchParams({ discussions_q: query })}`);
 
 	function retryUnchangedSearch(event: SubmitEvent) {
 		const form = event.currentTarget as HTMLFormElement;

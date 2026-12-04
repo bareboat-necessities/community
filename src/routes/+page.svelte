@@ -3,7 +3,8 @@
 	import DiscussionFeed from '$lib/components/DiscussionFeed.svelte';
 	import Loading from '$lib/components/Loading.svelte';
 	import Sidebar from '$lib/components/Sidebar.svelte';
-	import { forumConfig, githubForumUrl, githubNewDiscussionUrl } from '$lib/config';
+	import SignInPrompt from '$lib/components/SignInPrompt.svelte';
+	import { forumConfig, githubForumUrl, githubNewDiscussionUrl, heroImageUrl } from '$lib/config';
 	import { readDiscussionDraft } from '$lib/discussion-draft';
 	import { auth } from '$lib/github/auth.svelte';
 	import { loadOverview, ui } from '$lib/ui.svelte';
@@ -14,7 +15,10 @@
 	<title>{forumConfig.site.name}</title>
 </svelte:head>
 
-<section class="community-hero flex min-h-61 items-center rounded-3xl px-6 py-8 text-white sm:min-h-68 sm:px-10 lg:px-12">
+<section
+	class="community-hero flex min-h-61 items-center rounded-3xl px-6 py-8 text-white sm:min-h-68 sm:px-10 lg:px-12"
+	style:--forum-hero-image={heroImageUrl ? `url("${heroImageUrl}")` : 'none'}
+>
 	<div class="max-w-xl">
 		<h1 class="text-[clamp(2.3rem,5vw,4rem)] leading-[1.04] font-semibold tracking-[-0.055em] text-balance">Community discussions</h1>
 		<p class="mt-4 max-w-md text-base leading-relaxed text-slate-100 sm:text-lg">{forumConfig.site.description}</p>
@@ -28,7 +32,9 @@
 	</div>
 </section>
 
-{#if ui.archiveError}
+{#if !auth.loading && !auth.signedIn && !forumConfig.archive.enabled}
+	<div class="mt-7"><SignInPrompt action="browse discussions" /></div>
+{:else if ui.archiveError}
 	<div class="mt-7 rounded-xl border border-fd-border bg-fd-card p-5">
 		<p role="alert" class="font-semibold">Discussions could not be loaded.</p>
 		<div class="mt-2 flex flex-wrap gap-x-4 gap-y-2">

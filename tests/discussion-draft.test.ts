@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DiscussionDraft } from '$lib/discussion-draft';
 
-const { mockConfig } = vi.hoisted(() => ({ mockConfig: { repo: { owner: 'BBN', name: 'Forum' } } }));
+const { mockConfig } = vi.hoisted(() => ({ mockConfig: { repo: { owner: 'ExampleOrg', name: 'Forum' } } }));
 vi.mock('$lib/config', () => ({ forumConfig: mockConfig }));
 
-const key = 'dk:discussion-draft:v1:bbn/forum:morgan';
+const key = 'dk:discussion-draft:v1:exampleorg/forum:morgan';
 const empty = { title: '', body: '', sectionChoice: '', topicChoice: null, entryTopic: null } satisfies DiscussionDraft;
 const filled = {
 	title: '  Wiring question ', body: '\n````\nconsole output\n````\n\n', sectionChoice: 'sensors',
@@ -14,7 +14,7 @@ let storage: typeof import('$lib/discussion-draft');
 
 beforeEach(async () => {
 	localStorage.clear();
-	mockConfig.repo = { owner: 'BBN', name: 'Forum' };
+	mockConfig.repo = { owner: 'ExampleOrg', name: 'Forum' };
 	vi.resetModules();
 	storage = await import('$lib/discussion-draft');
 });

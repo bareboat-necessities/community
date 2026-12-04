@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { forumConfig, githubForumUrl, siteLogoUrl } from '$lib/config';
+	import { configIncomplete, forumConfig, githubForumUrl, siteLogoUrl } from '$lib/config';
 	import { auth } from '$lib/github/auth.svelte';
 	import { participation } from '$lib/participation.svelte';
 	import { readState } from '$lib/read-state.svelte';
@@ -36,16 +36,20 @@
 <header class="sticky top-0 z-40 border-b border-fd-border bg-fd-card/95 backdrop-blur">
 	<div class="mx-auto flex h-17 max-w-[1240px] items-center gap-2 px-3 sm:gap-3 sm:px-6">
 		<a href={resolve('/')} class="flex min-w-0 items-center gap-1.5 text-xs font-semibold tracking-tight sm:gap-2.5 sm:text-base">
-			<img src={siteLogoUrl} alt="" width="28" height="34" class="h-9 w-8 shrink-0 object-contain" />
-			<span class="leading-tight">Bareboat Necessities</span>
+			{#if forumConfig.site.logo && !forumConfig.site.logoUrl}
+				<span aria-hidden="true" class="w-8 shrink-0 text-center text-xl">{forumConfig.site.logo}</span>
+			{:else}
+				<img src={siteLogoUrl} alt="" width="28" height="34" class="h-9 w-8 shrink-0 object-contain" />
+			{/if}
+			<span class="line-clamp-2 min-w-0 leading-tight wrap-anywhere">{forumConfig.site.headerName || forumConfig.site.name}</span>
 		</a>
 		<nav class="hidden items-center gap-4 pl-3 text-sm lg:flex" aria-label="Project links">
 			{#each forumConfig.nav as link (link.href)}
-				<a href={link.href} class="text-fd-muted-foreground hover:text-fd-link">{link.label}</a>
+				<a href={link.href} target={link.external ? '_blank' : undefined} rel={link.external ? 'noopener noreferrer' : undefined} class="text-fd-muted-foreground hover:text-fd-link">{link.label}</a>
 			{/each}
 		</nav>
 		<div class="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3">
-			{#if forumConfig.features.search}
+			{#if !configIncomplete && forumConfig.features.search}
 				<form action={resolve('/search')} method="get" role="search" class="relative hidden w-48 md:block xl:w-64">
 					<input
 						type="search"
@@ -88,7 +92,7 @@
 					{#if participation.status === 'loading' || participation.status === 'idle'}Checking discussion activity.{/if}
 					{#if participation.status === 'error'}Could not check all discussion activity.{/if}
 				</span>
-			{:else if auth.canSignIn}
+			{:else if !configIncomplete && auth.canSignIn}
 				<button
 					type="button"
 					aria-label="Discussions awaiting your reply"
@@ -104,9 +108,9 @@
 			<ThemeToggle />
 			{#if auth.viewer}
 				<button type="button" onclick={() => auth.signOut()} title={`Signed in as @${auth.viewer.login}`} class="whitespace-nowrap rounded-lg border border-fd-border px-2 py-2 text-sm font-medium hover:bg-fd-accent sm:px-3">Sign out</button>
-			{:else if auth.canSignIn}
+			{:else if !configIncomplete && auth.canSignIn}
 				<button type="button" aria-label="Sign in with GitHub" onclick={() => (ui.signInOpen = true)} class="whitespace-nowrap rounded-lg bg-fd-primary px-2 py-2 text-sm font-medium text-fd-primary-foreground hover:opacity-90 sm:px-3">Sign in</button>
-			{:else}
+			{:else if !configIncomplete}
 				<a href={githubForumUrl} class="hidden shrink-0 rounded-lg border border-fd-border px-3 py-2 text-sm font-medium hover:bg-fd-accent sm:inline-flex">GitHub Discussions</a>
 			{/if}
 		</div>

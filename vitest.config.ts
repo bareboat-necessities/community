@@ -13,6 +13,7 @@ export default defineConfig({
 	},
 	resolve: {
 		alias: {
+			'$forum-config': path.resolve(__dirname, 'forum.config.ts'),
 			$lib: path.resolve(__dirname, 'src/lib')
 		},
 		// prevent duplicate svelte runtime copies in tests

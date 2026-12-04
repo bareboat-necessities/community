@@ -1,17 +1,15 @@
 # Contributing to Discussion Kit
 
-Thanks for your interest in contributing! Bug reports, feature ideas, and pull requests are all welcome. This document explains how to get set up and what a pull request needs to be accepted.
-
 ## Getting started
 
+Clone the repository you are contributing to, open the checkout, and use Node.js 24.
+
 ```sh
-git clone https://github.com/NotReeceHarris/discussion-kit.git
-cd discussion-kit
-npm install
-npm run dev
+npm ci
+VITE_DISCUSSIONS_REPOSITORY=your-org/your-project npm run dev
 ```
 
-The app is a fully client-side SvelteKit SPA over the GitHub Discussions GraphQL API — there is no backend or database. See the [README](README.md) for how everything fits together and how to point your dev instance at a repository with Discussions enabled.
+Use a repository with Discussions enabled to try the forum locally. [Project setup](README.md)
 
 ### Useful commands
 
@@ -26,7 +24,7 @@ npm run preview        # preview the production build
 
 ## Branch naming
 
-All new branches **must** follow this naming schema:
+Use a branch name that describes the change.
 
 | Prefix | Use for |
 | --- | --- |
@@ -34,11 +32,9 @@ All new branches **must** follow this naming schema:
 | `develop/*` | Ongoing development work such as refactors and optimisations (e.g. `develop/optimisation`) |
 | `bug/*` | Bug fixes (e.g. `bug/profile-comment-leak`) |
 
-Branches that don't match one of these prefixes will be asked to rename before review.
-
 ## Pull requests
 
-1. **Fork** the repository and create your branch from `main`, named per the [branch naming schema](#branch-naming) above.
+1. Fork the repository and create your branch from its default branch.
 2. Make your changes, keeping the style of the surrounding code (tabs, Svelte 5 runes, Tailwind utility classes).
 3. Add or update **unit tests** for any logic you touch (see below).
 4. Make sure everything passes locally before opening the PR:
@@ -52,7 +48,7 @@ Branches that don't match one of these prefixes will be asked to rename before r
 
 **Pull requests will not be accepted unless test coverage is 100%.**
 
-All logic modules (`src/lib/**/*.ts` and `oauth-proxy/worker.js`) must sit at **100% statement, branch, function, and line coverage**. The thresholds are enforced in [`vitest.config.ts`](vitest.config.ts), so `npm run test:coverage` **fails** if any metric drops below 100% — and CI runs it on every pull request ([`test.yml`](.github/workflows/test.yml)), so a PR that lowers coverage cannot go green.
+The coverage gate requires **100% statement, branch, function, and line coverage** for the logic modules included in `vitest.config.ts`. The Pages workflow runs the coverage check on pull requests. [Coverage configuration](vitest.config.ts) · [Pages workflow](.github/workflows/deploy.yml)
 
 In practice this means:
 
@@ -68,7 +64,7 @@ npm run test:coverage   # prints a summary; full HTML report in coverage/index.h
 
 ## Reporting bugs & suggesting features
 
-Open an [issue](https://github.com/NotReeceHarris/discussion-kit/issues) with:
+Open an issue in the source repository for the deployment you are using. Include the following details.
 
 - What you did, what you expected, and what actually happened
 - Browser and OS if it's a UI issue
