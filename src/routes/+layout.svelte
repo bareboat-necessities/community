@@ -65,12 +65,14 @@
 			<div class="mb-4 space-y-2 lg:hidden">
 				<a href={resolve('/')} class="inline-block text-sm font-medium text-fd-link hover:underline">All discussions</a>
 				{#if ui.categories.length}
-					<details class="rounded-lg border border-fd-border bg-fd-card px-3 py-2">
-						<summary class="cursor-pointer text-sm font-medium">Browse topics</summary>
-						<div class="pt-2">
-							<Sidebar categories={ui.categories} sections={ui.sections} showHome={false} />
-						</div>
-					</details>
+					{#key page.url.pathname}
+						<details class="rounded-lg border border-fd-border bg-fd-card px-3 py-2">
+							<summary class="cursor-pointer text-sm font-medium">{ui.sections.length ? 'Browse sections and topics' : 'Browse topics'}</summary>
+							<div class="pt-2">
+								<Sidebar categories={ui.categories} sections={ui.sections} showHome={false} />
+							</div>
+						</details>
+					{/key}
 				{/if}
 			</div>
 		{/if}
