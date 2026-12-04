@@ -22,6 +22,7 @@ const nextAccess = 'ghu_refreshed_route_user';
 const nextRefresh = 'ghr_refreshed_route_refresh';
 const stateName = '__Host-discussion-kit-state';
 const sessionName = '__Host-discussion-kit-session';
+const publisherStateName = '__Host-discussion-kit-publisher';
 const installationId = 601;
 const webhookSecret = 'route-test-hook-secret';
 const canonicalBase = '/f/ExampleOrg/Public-Project';
@@ -31,6 +32,12 @@ const assets = {
 	'/_app/immutable/example.js': { type: 'text/javascript', base64: Buffer.from('export const value = "unchanged";').toString('base64') }
 };
 const operations = ['query ($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { id } }'];
+const registration = {
+	owner: { login: 'ExampleOrg', type: 'Organization' }, external_url: `${origin}/`, public: true,
+	permissions: { discussions: 'write', metadata: 'read' }, client_id: 'Iv_registered_publisher',
+	client_secret: 'fixture_registered_client_secret', webhook_secret: 'fixture_registered_hook_secret',
+	slug: 'discussion-kit-publisher-fixture', pem: 'ignored_fixture_app_private_key'
+};
 
 const repositories = {
 	71: { id: 71, node_id: 'R_PUBLIC', owner: { login: 'ExampleOrg' }, name: 'Public-Project', private: false, has_discussions: true, permissions: { admin: true } },
@@ -76,6 +83,9 @@ function routeFixture() {
 				refresh_token_expires_in: 86_400
 			});
 		}
+		if (url.href === 'https://api.github.com/app-manifests/confirmed-conversion/conversions' && init?.method === 'POST') {
+			return Response.json(registration, { status: 201 });
+		}
 		if (url.origin !== 'https://api.github.com' || ![access, nextAccess].some((token) =>
 			new Headers(init?.headers).get('Authorization') === `Bearer ${token}`)) {
 			throw new Error('Unexpected external request.');
@@ -95,6 +105,9 @@ function routeFixture() {
 	vi.stubGlobal('fetch', mock);
 	return {
 		store, exchanges, requested,
+		publisherEnv: { ...configured, GITHUB_CLIENT_ID: undefined, GITHUB_CLIENT_SECRET: undefined,
+			GITHUB_APP_SLUG: undefined, GITHUB_WEBHOOK_SECRET: undefined, GITHUB_PUBLISHER: 'ExampleOrg',
+			PUBLISHER_USE_SITE_SIGN_IN: '1', PUBLISHER_SITE_OWNER_ID: 'authenticated-site-owner' },
 		setRepository(update: Partial<typeof changedRepository>) { changedRepository = { ...changedRepository, ...update }; },
 		request(path: string, init?: RequestInit, setup: Partial<typeof configured> = configured) {
 			return worker.fetch(new Request(new URL(path, origin), init), setup, { waitUntil: (task: Promise<unknown>) => pending.push(task) });
@@ -159,6 +172,34 @@ describe('hosted forum Worker routes', () => {
 		expect(await (await fixture.request('/privacy', undefined, {})).text()).toContain('session credentials');
 		expect((await fixture.request('https://foreign.example/health')).status).toBe(404);
 		expect(fixture.requested).toHaveLength(0);
+	});
+
+	it('enrolls a GitHub App once through the private publisher and supplies stored credentials to normal Worker routes', async () => {
+		const env = fixture.publisherEnv;
+		const owner = { Origin: origin, 'oai-authenticated-user-id': 'authenticated-site-owner' };
+		await expect((await fixture.request('/health', undefined, env)).json()).resolves.toEqual({ ready: false });
+		expect((await fixture.request('/publisher', undefined, env)).status).toBe(404);
+		const start = await fixture.request('/publisher', { method: 'POST', headers: owner }, env);
+		expect(start.status).toBe(200);
+		const cookie = cookiePair(start, publisherStateName)!;
+		const state = cookie.split('=')[1];
+		const path = '/publisher/complete?' + new URLSearchParams({ state, code: 'confirmed-conversion' });
+		const otherVisitor = { Cookie: cookie, 'oai-authenticated-user-id': 'different-authenticated-site-user' };
+		expect((await fixture.request(path, { headers: otherVisitor }, env)).status).toBe(404);
+		expect(fixture.requested).toHaveLength(0);
+		const complete = await fixture.request(path, { headers: { ...owner, Cookie: cookie } }, env);
+		expect(complete.status).toBe(303);
+		expect(complete.headers.get('Location')).toBe('/');
+		const stored = await fixture.store.getAppCredentials();
+		expect(stored).toEqual({ GITHUB_CLIENT_ID: registration.client_id, GITHUB_CLIENT_SECRET: registration.client_secret,
+			GITHUB_APP_SLUG: registration.slug, GITHUB_WEBHOOK_SECRET: registration.webhook_secret });
+		await expect((await fixture.request('/health', undefined, env)).json()).resolves.toEqual({ ready: true });
+		const appHome = await (await fixture.request('/', undefined, env)).text();
+		expect(appHome).toContain(`https://github.com/apps/${registration.slug}/installations/new`);
+		for (const secret of [registration.client_secret, registration.webhook_secret, registration.pem]) expect(appHome).not.toContain(secret);
+		expect((await fixture.request(path, { headers: { ...owner, Cookie: cookie } }, env)).status).toBe(404);
+		const login = await fixture.request('/auth/start', undefined, env);
+		expect(new URL(login.headers.get('Location')!).searchParams.get('client_id')).toBe(registration.client_id);
 	});
 
 	it('binds the OAuth state to the browser once and sends only an opaque session cookie', async () => {
