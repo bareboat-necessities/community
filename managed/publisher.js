@@ -95,7 +95,7 @@ async function startPublisher(env, request, store, { organization, origin, key, 
 		default_permissions: { discussions: 'write' }
 	};
 	const result = page(env, 'Create the GitHub App', `<p>Continue to GitHub as an owner of <strong>${escapeHtml(organization)}</strong> to review and create the app.</p>
-<form method="post" action="${escapeHtml(destination)}"><input type="hidden" name="manifest" value="${escapeHtml(JSON.stringify(manifest))}"><button type="submit">Continue on GitHub</button></form>`);
+<form method="post" target="_top" action="${escapeHtml(destination)}"><input type="hidden" name="manifest" value="${escapeHtml(JSON.stringify(manifest))}"><button type="submit">Continue on GitHub</button></form>`);
 	result.headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action https://github.com; frame-ancestors 'none'; base-uri 'none'");
 	result.headers.set('Set-Cookie', publisherCookie(state, 600));
 	return result;
