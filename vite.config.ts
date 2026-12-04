@@ -21,7 +21,8 @@ if (isAbsolute(configName) || configPath.startsWith(`..${sep}`) || !configName.e
 
 export default defineConfig({
 	define: {
-		__GF_REPOSITORY__: JSON.stringify(repository)
+		__GF_REPOSITORY__: JSON.stringify(repository),
+		__GF_BASE_PATH__: JSON.stringify(base)
 	},
 	plugins: [
 		tailwindcss(),

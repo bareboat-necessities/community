@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Category } from '../src/lib/github/types';
-import { groupCategories } from '../src/lib/sections';
+import { groupCategories, orderCategories } from '../src/lib/sections';
 
 function category(slug: string): Category {
 	return { id: `id-${slug}`, name: slug, slug, description: null, emojiHTML: '', isAnswerable: false };
@@ -19,8 +19,8 @@ describe('groupCategories', () => {
 			{ name: 'Developers', categorySlugs: ['general', 'q-a'] }
 		])).toEqual({
 			groups: [
-				{ id: '1', slug: 'applications', name: 'Applications', categories: [ideas, general] },
-				{ id: '2', slug: 'developers', name: 'Developers', categories: [questions] }
+				{ id: 'section:applications', slug: 'applications', name: 'Applications', categories: [ideas, general] },
+				{ id: 'section:developers', slug: 'developers', name: 'Developers', categories: [questions] }
 			],
 			ungrouped: [other]
 		});
@@ -36,9 +36,9 @@ describe('groupCategories', () => {
 		const available = [category('third'), category('second'), category('first')];
 		const filtered = groupCategories(available, sections).groups;
 		expect(filtered.map(({ id, slug }) => ({ id, slug }))).toEqual([
-			{ id: '1', slug: 'marine-tech-3' },
-			{ id: '2', slug: 'marine-tech-4' },
-			{ id: '3', slug: 'marine-tech-2' }
+			{ id: 'section:marine-tech-3', slug: 'marine-tech-3' },
+			{ id: 'section:marine-tech-4', slug: 'marine-tech-4' },
+			{ id: 'section:marine-tech-2', slug: 'marine-tech-2' }
 		]);
 		expect(groupCategories([category('removed'), ...available], sections).groups.slice(1)).toEqual(filtered);
 	});
@@ -60,4 +60,19 @@ describe('groupCategories', () => {
 		const categories = [category('ideas'), category('general')];
 		expect(groupCategories(categories, [])).toEqual({ groups: [], ungrouped: categories });
 	});
+
+	it('keeps draft section IDs stable when the source changes their order', () => {
+		const categories = [category('guides'), category('support')];
+		const sections = [{ name: 'Learn', categorySlugs: ['guides'] }, { name: 'Other', categorySlugs: ['support'] }];
+		expect(groupCategories(categories, sections).groups.map(({ id }) => id)).toEqual(['section:learn', 'section:other']);
+		expect(groupCategories(categories, [...sections].reverse()).groups.map(({ id }) => id)).toEqual(['section:other', 'section:learn']);
+	});
+});
+
+it('orders current topics by the board, ignores removed or repeated slugs, and appends new topics', () => {
+	const categories = [category('general'), category('ideas'), category('new-topic')];
+	expect(orderCategories(categories, ['ideas', 'deleted', 'general', 'ideas'])).toEqual([
+		categories[1], categories[0], categories[2]
+	]);
+	expect(orderCategories(categories, [])).toEqual(categories);
 });

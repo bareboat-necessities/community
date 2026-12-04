@@ -12,11 +12,14 @@ import { forumConfig } from '$lib/config';
 import type { DiscussionSection } from '$lib/config/schema';
 import { isDeletedComment, isDeletedDiscussion } from '$lib/discussion-deletions';
 import type { Category, Discussion, DiscussionListItem, SearchResult } from '$lib/github/types';
+import type { DiscussionNavigation } from '$lib/sections';
 
 export interface ArchiveMeta {
 	archivedAt: string;
 	categories: Category[];
 	pinned: DiscussionListItem[];
+	navigation?: DiscussionNavigation;
+	/** Older archive exporters record the groups directly. */
 	sections?: DiscussionSection[];
 }
 
@@ -60,6 +63,19 @@ async function fetchJson<T>(path: string, branch = forumConfig.archive.dataBranc
 
 export function fetchArchiveMeta(): Promise<ArchiveMeta | null> {
 	return fetchJson<ArchiveMeta>('meta.json');
+}
+
+/** Prefer the archive's newer metadata and fall back to the site build's public navigation. */
+export async function fetchDiscussionNavigation(meta: ArchiveMeta | null): Promise<DiscussionNavigation | null> {
+	if (meta?.navigation) return meta.navigation;
+	if (meta?.sections) return { sections: meta.sections, categorySlugs: [] };
+	try {
+		const res = await fetch(`${__GF_BASE_PATH__}/discussion-navigation.json`, { cache: 'no-cache' });
+		if (!res.ok) return null;
+		return (await res.json()) as DiscussionNavigation | null;
+	} catch {
+		return null;
+	}
 }
 
 let pendingIndex: Promise<ArchiveIndex | null> | undefined;

@@ -40,13 +40,6 @@ export default defineForumConfig({
 	content: {
 		pageSize: 20,
 		sort: 'UPDATED_AT',
-		sections: [
-			{ name: 'Applications', categorySlugs: ['ideas', 'polls'] },
-			{ name: 'Developers', categorySlugs: ['q-a'] },
-			{ name: 'Sensors', categorySlugs: ['general'] },
-			{ name: 'Showcase', categorySlugs: ['show-and-tell'] }
-		],
-		topics: { githubOnly: ['polls'] },
 		articles: { enabled: false }
 	},
 	archive: { enabled: true, dataBranch: 'discussion-archive' },

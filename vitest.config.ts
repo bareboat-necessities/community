@@ -9,7 +9,8 @@ export default defineConfig({
 		})
 	],
 	define: {
-		__GF_REPOSITORY__: JSON.stringify('')
+		__GF_REPOSITORY__: JSON.stringify(''),
+		__GF_BASE_PATH__: JSON.stringify('')
 	},
 	resolve: {
 		alias: {

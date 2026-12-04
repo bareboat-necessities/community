@@ -36,8 +36,10 @@ export default defineForumConfig({
 | `site.logoUrl`, `site.heroImageUrl`, `theme` | Header logo and browser icon, home page background image, and light or dark colors. Use absolute web URLs for images. |
 | `nav` | Links in the header. |
 | `repo.owner`, `repo.name`, `repo.discussionBoardUrl` | The Discussions repository and an optional separate board for **Browse on GitHub**. Discussion links still use the Discussions repository. |
-| `content.sections`, `content.topics` | Category grouping, visibility, and posting options. Put categories that need GitHub's editor in `content.topics.githubOnly`. |
+| `content.topics` | Optional visibility and posting rules. Topic names and section membership come from the Discussions source. `githubOnly` can send a topic directly to GitHub's editor. |
 | `auth`, `archive` | Sign-in methods, optional attachment endpoint, and public snapshot settings. |
+
+The Pages build reads section names, topic order, and membership from the source repository's public GitHub Discussions board. It also recognizes a configured GitHub organization board when it belongs to the source repository. The build writes `discussion-navigation.json` and the Pages workflow refreshes it on a six-hour schedule. Python 3 is used to read the board. The optional archive can publish fresher navigation; when GitHub does not make grouping available, the forum still shows its topics without sections. [Archive setup](docs/archive.md)
 
 ## Deploy to GitHub Pages
 

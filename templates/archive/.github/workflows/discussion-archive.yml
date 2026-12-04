@@ -39,6 +39,7 @@ jobs:
       - name: Read public GitHub Discussions
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          DISCUSSIONS_BOARD_URL: ${{ vars.DISCUSSIONS_BOARD_URL }}
         run: node .github/scripts/archive-discussions.mjs
 
       - name: Publish the generated snapshot

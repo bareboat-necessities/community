@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockConfig, getOverview, mockAuth, fetchLedger, fetchArchiveMeta, fetchArchiveIndex } =
+const { mockConfig, getOverview, mockAuth, fetchLedger, fetchArchiveMeta, fetchArchiveIndex, fetchDiscussionNavigation } =
 	vi.hoisted(() => ({
 	mockConfig: {
 		repo: { owner: 'o', name: 'r' },
@@ -10,7 +10,6 @@ const { mockConfig, getOverview, mockAuth, fetchLedger, fetchArchiveMeta, fetchA
 			Contributor: ['both']
 		} as Record<string, string[]>,
 		content: {
-			sections: [{ name: 'Fallback', categorySlugs: ['general'] }],
 			topics: { include: [] as string[], exclude: [] as string[], restricted: ['announcements'] }
 		},
 		rep: {
@@ -29,14 +28,15 @@ const { mockConfig, getOverview, mockAuth, fetchLedger, fetchArchiveMeta, fetchA
 	mockAuth: { viewer: null as { login: string } | null, signedIn: true },
 	fetchLedger: vi.fn(),
 	fetchArchiveMeta: vi.fn(),
-	fetchArchiveIndex: vi.fn()
+	fetchArchiveIndex: vi.fn(),
+	fetchDiscussionNavigation: vi.fn()
 }));
 
 vi.mock('$lib/config', () => ({ forumConfig: mockConfig }));
 vi.mock('$lib/github/api', () => ({ getOverview }));
 vi.mock('$lib/github/auth.svelte', () => ({ auth: mockAuth }));
 vi.mock('$lib/rep/ledger', () => ({ fetchLedger }));
-vi.mock('$lib/archive/client', () => ({ fetchArchiveMeta, fetchArchiveIndex }));
+vi.mock('$lib/archive/client', () => ({ fetchArchiveMeta, fetchArchiveIndex, fetchDiscussionNavigation }));
 // pass-through swr: run the fetcher and apply the fresh result
 vi.mock('$lib/cache', () => ({
 	swr: async <T,>(
@@ -73,6 +73,9 @@ beforeEach(async () => {
 	fetchLedger.mockReset().mockResolvedValue(null);
 	fetchArchiveMeta.mockReset().mockResolvedValue(null);
 	fetchArchiveIndex.mockReset().mockResolvedValue(null);
+	fetchDiscussionNavigation.mockReset().mockImplementation(async (meta) =>
+		meta?.navigation ?? (meta?.sections ? { sections: meta.sections, categorySlugs: [] } : null)
+	);
 	localStorage.clear();
 	document.documentElement.className = '';
 	mod = await import('$lib/ui.svelte');
@@ -93,6 +96,26 @@ describe('loadOverview', () => {
 		await mod.loadOverview();
 		await mod.loadOverview();
 		expect(getOverview).toHaveBeenLastCalledWith({ fresh: true });
+	});
+
+	it('uses the site navigation snapshot even when the discussion archive is disabled', async () => {
+		const sections = [{ name: 'News', categorySlugs: ['announcements'] }];
+		fetchDiscussionNavigation.mockResolvedValue({ sections, categorySlugs: ['announcements', 'general'] });
+		await mod.loadOverview();
+		expect(fetchArchiveMeta).not.toHaveBeenCalled();
+		expect(fetchDiscussionNavigation).toHaveBeenCalledWith(null);
+		expect(mod.ui.sections).toEqual(sections);
+		expect(mod.ui.categories).toEqual([cats[1], cats[0]]);
+	});
+
+	it('ignores a topology response after the signed-in account changes', async () => {
+		fetchDiscussionNavigation.mockImplementation(async () => {
+			mockAuth.viewer = { login: 'another' };
+			return { sections: [{ name: 'Obsolete', categorySlugs: ['general'] }], categorySlugs: ['general'] };
+		});
+		await mod.loadOverview();
+		expect(getOverview).not.toHaveBeenCalled();
+		expect(mod.ui.sections).toEqual([]);
 	});
 
 	it('removes confirmed deletions from the current feed and pins exactly once', async () => {
@@ -286,7 +309,7 @@ describe('archive mode', () => {
 			await mod.loadOverview();
 			expect(getOverview).not.toHaveBeenCalled();
 			expect(mod.ui.categories.map((c) => c.slug)).toEqual(['general']);
-			expect(mod.ui.sections).toEqual(mockConfig.content.sections);
+			expect(mod.ui.sections).toEqual([]);
 			expect(mod.ui.home?.nodes.map((d) => d.id)).toEqual(['a1']);
 			expect(mod.ui.home?.pageInfo.hasNextPage).toBe(false);
 			expect(mod.ui.pinned.map((p) => p.id)).toEqual(['p1']);
@@ -336,6 +359,20 @@ describe('archive mode', () => {
 			expect(mod.ui.sections).toEqual(sections);
 
 			fetchArchiveMeta.mockResolvedValue({ ...meta, sections: [] });
+			await mod.loadOverview();
+			expect(mod.ui.sections).toEqual([]);
+		});
+
+		it('preserves newer source topic ordering for archived readers and ignores a stale guest response', async () => {
+			const navigation = { sections: [], categorySlugs: ['hidden', 'general'] };
+			fetchArchiveMeta.mockResolvedValue({ ...meta, navigation });
+			fetchArchiveIndex.mockResolvedValue(index);
+			await mod.loadOverview();
+			expect(mod.ui.categories.map(({ slug }) => slug)).toEqual(['hidden', 'general']);
+			fetchDiscussionNavigation.mockImplementationOnce(async () => {
+				mockAuth.signedIn = true;
+				return { sections: [{ name: 'Obsolete', categorySlugs: ['general'] }], categorySlugs: ['general'] };
+			});
 			await mod.loadOverview();
 			expect(mod.ui.sections).toEqual([]);
 		});

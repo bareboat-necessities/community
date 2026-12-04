@@ -1,6 +1,7 @@
-import { fetchArchiveIndex, fetchArchiveMeta } from './archive/client';
+import { fetchArchiveIndex, fetchArchiveMeta, fetchDiscussionNavigation } from './archive/client';
 import { swr } from './cache';
 import { forumConfig } from './config';
+import type { DiscussionSection } from './config/schema';
 import { isDeletedDiscussion } from './discussion-deletions';
 import { applyDiscussionEdit } from './discussion-edits';
 import { getOverview } from './github/api';
@@ -13,13 +14,14 @@ import type {
 } from './github/types';
 import { repOf, requiredRep, type RepLedger } from './rep/engine';
 import { fetchLedger } from './rep/ledger';
+import { orderCategories } from './sections';
 
 /** Small cross-component UI state */
 export const ui = $state({
 	signInOpen: false,
 	signInReturnTo: null as string | null,
 	categories: [] as Category[],
-	sections: forumConfig.content.sections,
+	sections: [] as DiscussionSection[],
 	categoriesLoaded: false,
 	archivedAt: null as string | null,
 	archiveError: false,
@@ -96,9 +98,11 @@ export async function loadOverview() {
 			ui.archiveError = true;
 			return;
 		}
+		const navigation = await fetchDiscussionNavigation(meta);
+		if (!isCurrent()) return;
 		ui.archivedAt = meta.archivedAt;
-		ui.categories = meta.categories.filter((c) => visibleSlug(c.slug));
-		ui.sections = meta.sections ?? forumConfig.content.sections;
+		ui.categories = orderCategories(meta.categories.filter((c) => visibleSlug(c.slug)), navigation?.categorySlugs ?? []);
+		ui.sections = navigation?.sections ?? [];
 		ui.viewerPermission = 'READ';
 		ui.viewerPermissionAccount = null;
 		const nodes = index.discussions.filter((d) => visibleSlug(d.category.slug) && keepDiscussion(d));
@@ -117,11 +121,13 @@ export async function loadOverview() {
 		? await Promise.all([fetchArchiveIndex(), fetchArchiveMeta()])
 		: [null, null];
 	if (!isCurrent()) return;
+	const navigation = await fetchDiscussionNavigation(meta);
+	if (!isCurrent()) return;
 	try {
 		await swr('overview', () => getOverview({ fresh: revalidate }), (data) => {
 			if (!isCurrent()) return;
-			ui.categories = data.categories;
-			ui.sections = meta?.sections ?? forumConfig.content.sections;
+			ui.categories = orderCategories(data.categories, navigation?.categorySlugs ?? []);
+			ui.sections = navigation?.sections ?? [];
 			ui.viewerPermission = data.viewerPermission;
 			ui.viewerPermissionAccount = account;
 			ui.archivedAt = archive?.archivedAt ?? null;

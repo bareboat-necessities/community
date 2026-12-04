@@ -54,6 +54,7 @@
 		if (groups.length && topicChoice !== null) return '';
 		return !groups.length || sectionCategories.length === 1 ? sectionCategories[0]?.id ?? '' : '';
 	});
+	const selectedCategory = $derived(sectionCategories.find((category) => category.id === categoryId));
 	const hasDraft = $derived(Boolean(title.trim() || body.trim() || sectionChoice || topicChoice !== null));
 	const missing = $derived.by(() => {
 		if (groups.length && !sectionId) return { field: 'section', message: 'Choose a section before publishing.' };
@@ -213,7 +214,12 @@
 			</div>
 			<MarkdownEditor bind:this={editor} bind:value={body} bind:uploading uploadDisabled={posting} label="Discussion body" rows={12} placeholder="Write your discussion…" />
 			{#if error}
-				<p role="alert" class="rounded-lg border border-red-500/30 p-3 text-sm text-red-600 dark:text-red-400">{error}</p>
+				<div class="rounded-lg border border-red-500/30 p-3 text-sm">
+					<p role="alert" class="text-red-600 dark:text-red-400">{error}</p>
+					{#if selectedCategory}
+						<a href={githubNewDiscussionUrl(selectedCategory.slug)} class="mt-2 inline-block font-medium text-fd-link hover:underline">Continue on GitHub</a>
+					{/if}
+				</div>
 			{/if}
 			<div class="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
 				<p id="discussion-publish-hint" role="status" class="mr-auto text-sm empty:hidden {validationAttempted ? 'text-red-600 dark:text-red-400' : 'text-fd-muted-foreground'}">{!uploading && missing ? missing.message : ''}</p>

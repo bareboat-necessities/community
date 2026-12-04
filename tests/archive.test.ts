@@ -35,6 +35,32 @@ describe('archive client', () => {
 		);
 	});
 
+	it('uses the latest archive navigation, including explicitly empty sections', async () => {
+		const nav = { sections: [], categorySlugs: ['general'] };
+		const meta = { archivedAt: 'T', categories: [], pinned: [], navigation: nav, sections: [{ name: 'Old', categorySlugs: ['general'] }] };
+		expect(await client.fetchDiscussionNavigation(meta)).toEqual(nav);
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('continues to support archive snapshots that only publish section groups', async () => {
+		const sections = [{ name: 'Help', categorySlugs: ['general'] }];
+		expect(await client.fetchDiscussionNavigation({ archivedAt: 'T', categories: [], pinned: [], sections })).toEqual({ sections, categorySlugs: [] });
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('falls back to the site build snapshot if archive navigation is absent', async () => {
+		const nav = { sections: [], categorySlugs: ['general', 'q-a'] };
+		fetchMock.mockResolvedValueOnce(ok(nav));
+		expect(await client.fetchDiscussionNavigation({ archivedAt: 'T', categories: [], pinned: [] })).toEqual(nav);
+		expect(fetchMock).toHaveBeenCalledWith('/discussion-navigation.json', { cache: 'no-cache' });
+	});
+
+	it('leaves topics flat if the public navigation endpoint is missing or offline', async () => {
+		fetchMock.mockResolvedValueOnce({ ok: false, status: 404 }).mockRejectedValueOnce(new TypeError('offline'));
+		expect(await client.fetchDiscussionNavigation(null)).toBeNull();
+		expect(await client.fetchDiscussionNavigation(null)).toBeNull();
+	});
+
 	it('fetches the post index', async () => {
 		const index = { archivedAt: 'T', discussions: [{ id: 'd1' }] };
 		fetchMock.mockResolvedValue(ok(index));

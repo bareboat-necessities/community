@@ -60,8 +60,8 @@ describe('resolved config', () => {
 		expect(forumConfig.auth.allowToken).toBe(false);
 		expect(forumConfig.auth.oauth.attachmentUrl).toBe(`${managed}/attachments`);
 		expect(forumConfig.archive).toEqual({ enabled: true, dataBranch: 'discussion-archive' });
-		expect(forumConfig.content.topics.githubOnly).toEqual(['polls']);
-		expect(forumConfig.content.sections.map(({ name }) => name)).toEqual(['Applications', 'Developers', 'Sensors', 'Showcase']);
+		expect(forumConfig.content.topics.githubOnly).toEqual([]);
+		expect(forumConfig.content).not.toHaveProperty('sections');
 		expect(forumConfig.content.articles.enabled).toBe(false);
 		expect(githubForumUrl).toBe('https://github.com/orgs/bareboat-necessities/discussions');
 		const canonical = 'https://github.com/bareboat-necessities/lysmarine_gen/discussions';

@@ -1,5 +1,6 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { loadDiscussionNavigation } from './discussion-navigation.mjs';
 
 const repository = process.env.GITHUB_REPOSITORY ?? '';
 const pageInfo = 'pageInfo { endCursor hasNextPage }';
@@ -182,6 +183,11 @@ async function main() {
 
   const [owner, name] = repository.split('/');
   const { categories, discussions, pinned } = await loadRepository(owner, name);
+  const navigation = loadDiscussionNavigation({
+    repository,
+    discussionBoardUrl: process.env.DISCUSSIONS_BOARD_URL,
+    categorySlugs: categories.map(({ slug }) => slug),
+  });
   const byId = new Map();
   const comments = {};
   let commentCount = 0;
@@ -199,7 +205,7 @@ async function main() {
   const archivedAt = new Date().toISOString();
   const pinnedThreads = pinned.map((id) => byId.get(id)).filter(Boolean);
   const newest = Array.from(byId.values()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  await writeJson(join(outDir, 'meta.json'), { archivedAt, categories, pinned: pinnedThreads });
+  await writeJson(join(outDir, 'meta.json'), { archivedAt, categories, pinned: pinnedThreads, navigation: (await navigation) ?? undefined });
   await writeJson(join(outDir, 'posts', 'index.json'), { archivedAt, discussions: newest });
   await writeJson(join(outDir, 'posts', 'comment-index.json'), { archivedAt, comments });
   await writeFile(join(outDir, '.discussion-kit-archive'), `discussion-kit archive v1 ${repository.toLowerCase()}\n`);
