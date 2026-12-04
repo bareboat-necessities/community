@@ -51,8 +51,18 @@
 	{/if}
 
 	<div class="min-w-0 flex-1">
-		<div class="flex items-center gap-2">
-			<h3 class="break-words group-hover:text-fd-foreground {unread ? 'font-bold' : 'font-semibold'}">
+		<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+			{#if replyNeededAt !== null}
+				<span
+					role="img"
+					aria-label={unreadReply ? 'Unread message. Awaiting reply' : 'Awaiting reply'}
+					class="inline-flex shrink-0 items-center gap-1 rounded-lg border px-1.5 py-0.5 text-xs font-semibold {unreadReply ? 'border-fd-primary bg-fd-primary text-fd-primary-foreground' : 'border-fd-primary/45 bg-fd-accent text-fd-primary'}"
+				>
+					<ReplyEnvelope unread={unreadReply} large />
+					Awaiting reply
+				</span>
+			{/if}
+			<h3 class="min-w-0 break-words group-hover:text-fd-foreground {unread ? 'font-bold' : 'font-semibold'}">
 				<a {href} class="after:absolute after:inset-0">
 					{discussion.title}
 				</a>
@@ -71,13 +81,6 @@
 			</p>
 		{/if}
 		<div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fd-muted-foreground">
-			{#if replyNeededAt !== null}
-				<span class="inline-flex items-center gap-1 rounded-full border border-fd-primary/45 px-2 py-0.5 font-semibold text-fd-primary {unreadReply ? 'bg-fd-accent' : ''}">
-					<ReplyEnvelope unread={unreadReply} />
-					{#if unreadReply}<span class="sr-only">Unread message. </span>{/if}
-					Needs reply
-				</span>
-			{/if}
 			{#if unread}
 				<span class="inline-flex items-center gap-1 font-semibold text-fd-primary">
 					<span class="size-1.5 rounded-full bg-fd-primary" aria-hidden="true"></span>Unread

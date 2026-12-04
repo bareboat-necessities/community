@@ -5,6 +5,7 @@ type Message = {
 	bodyHTML: string;
 	createdAt: string;
 	lastEditedAt?: string | null;
+	deletedAt?: string | null;
 	isMinimized?: boolean;
 };
 type Comment = Message & { replies: { nodes: Message[] } };
@@ -35,6 +36,7 @@ export function collectDiscussionActivity(discussion: ReplyActivityDiscussion, a
 	const activity = { ...noReplyActivity, participated: false, mentioned: false };
 
 	function observe(message: Message, addressedToUser: boolean, root = false) {
+		if (message.deletedAt) return;
 		if (owns(message)) {
 			activity.participated = true;
 			if (!root) activity.replied = Math.max(activity.replied, timestamp(message.createdAt));
@@ -53,8 +55,18 @@ export function collectDiscussionActivity(discussion: ReplyActivityDiscussion, a
 	const ownDiscussion = owns(discussion);
 	for (const comment of discussion.comments.nodes) {
 		observe(comment, ownDiscussion);
-		const ownComment = !comment.isMinimized && owns(comment);
-		for (const reply of comment.replies.nodes) observe(reply, ownComment);
+		const ownComment = !comment.isMinimized && !comment.deletedAt && owns(comment);
+		// GitHub keeps every nested reply in one flat branch. A visible reply
+		// from the viewer starts their participation in that branch.
+		let joinedAt = Infinity;
+		for (const reply of comment.replies.nodes) {
+			if (reply.isMinimized || reply.deletedAt || !owns(reply)) continue;
+			const createdAt = timestamp(reply.createdAt);
+			if (Number.isFinite(createdAt)) joinedAt = Math.min(joinedAt, createdAt);
+		}
+		for (const reply of comment.replies.nodes) {
+			observe(reply, ownDiscussion || ownComment || timestamp(reply.createdAt) > joinedAt);
+		}
 	}
 	return activity;
 }

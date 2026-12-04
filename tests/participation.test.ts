@@ -63,7 +63,7 @@ describe('participation', () => {
 		await Promise.all([first, repeated]);
 		expect(participation.status).toBe('ready');
 		await participation.setAccount('alice');
-		expect(getDiscussionActivity).toHaveBeenCalledExactlyOnceWith('alice');
+		expect(getDiscussionActivity).toHaveBeenCalledExactlyOnceWith('alice', expect.any(Function));
 		for (const number of [2, 3]) expect(participation.isParticipating(post(number))).toBe(true);
 		for (const number of [4, 5]) expect(participation.isParticipating(post(number))).toBe(false);
 		expect(participation.isMentioned(post(2))).toBe(true);
@@ -92,6 +92,46 @@ describe('participation', () => {
 		for (const number of [13, 14]) expect(participation.isMentioned(post(number))).toBe(false);
 	});
 
+	it('counts visible nested replies in the viewer’s own discussion', async () => {
+		await participation.setAccount('alice');
+		const incoming = '2026-12-03T18:00:00Z';
+		const later = '2026-12-03T19:00:00Z';
+		participation.rememberDiscussion(detail(1, [
+			comment(actor('bob'), [
+				{ ...reply(actor('carol')), createdAt: incoming },
+				{ ...reply(actor('carol'), mention, true), createdAt: later },
+				{ ...reply(actor('carol'), mention), createdAt: later, deletedAt: later }
+			]),
+			{ ...comment(actor('bob'), [], mention), createdAt: later, deletedAt: later }
+		], 'ALICE'));
+		expect(participation.replyNeededAt(1)).toBe(Date.parse(incoming));
+		expect(participation.isMentioned(post(1))).toBe(false);
+	});
+
+	it('counts only follow-ups after an earlier visible reply from the viewer in someone else’s branch', async () => {
+		await participation.setAccount('alice');
+		const mine = reply(actor('ALICE'));
+		const previous = { ...reply(actor('carol')), createdAt: '2026-12-03T16:30:00Z' };
+		const followUp = { ...reply(actor('carol')), createdAt: '2026-12-03T18:00:00Z' };
+		const later = { ...followUp, createdAt: '2026-12-03T19:00:00Z' };
+		const branch = (replies: Reply[]) => comment(actor('bob'), replies);
+
+		participation.rememberDiscussion(detail(1, [branch([followUp, mine, previous]), branch([later])], 'bob'));
+		expect(participation.replyNeededAt(1)).toBe(Date.parse(followUp.createdAt));
+		participation.rememberDiscussion(detail(2, [branch([previous, mine]), branch([later])], 'bob'));
+		expect(participation.replyNeededAt(2)).toBeNull();
+
+		for (const [index, ineligibleReply] of [
+			{ ...mine, isMinimized: true },
+			{ ...mine, deletedAt: later.createdAt },
+			{ ...mine, createdAt: 'invalid' }
+		].entries()) {
+			const number = 3 + index;
+			participation.rememberDiscussion(detail(number, [branch([followUp, ineligibleReply])], 'bob'));
+			expect(participation.replyNeededAt(number)).toBeNull();
+		}
+	});
+
 	it('retains valid local history when the current lookup fails and retries it explicitly', async () => {
 		getDiscussionActivity.mockRejectedValueOnce(new Error('off line')).mockResolvedValueOnce(activity([2]));
 		const initial = participation.setAccount('Alice');
@@ -103,6 +143,37 @@ describe('participation', () => {
 		expect(participation.status).toBe('ready');
 		expect(participation.isParticipating(post(1))).toBe(true);
 		expect(participation.isParticipating(post(2))).toBe(true);
+	});
+
+	it('shows completed threads while still scanning and retains them if a later page fails', async () => {
+		const lookup = Promise.withResolvers<ReturnType<typeof activity>>();
+		const incoming = Date.parse('2026-12-03T18:00:00Z');
+		const awaitingReply = { incoming, replied: -Infinity };
+		getDiscussionActivity.mockReturnValueOnce(lookup.promise);
+		const loading = participation.setAccount('alice');
+		const reportThread = getDiscussionActivity.mock.calls[0][1];
+		reportThread(1, { ...awaitingReply, participated: true, mentioned: true });
+		expect(participation.status).toBe('loading');
+		expect(participation.replyNeededAt(1)).toBe(incoming);
+		expect(participation.isParticipating(post(1))).toBe(true);
+		expect(participation.isMentioned(post(1))).toBe(true);
+
+		lookup.reject(new Error('A later page failed'));
+		await loading;
+		expect(participation.status).toBe('error');
+		expect(participation.replyNeededAt(1)).toBe(incoming);
+		expect(participation.isParticipating(post(1))).toBe(true);
+		expect(participation.isMentioned(post(1))).toBe(true);
+
+		getDiscussionActivity.mockImplementationOnce(async (_login, onThread) => {
+			onThread(1, { incoming: -Infinity, replied: -Infinity, participated: false, mentioned: false });
+			expect(participation.replyNeededAt(1)).toBeNull();
+			return activity([], [], new Map([[2, awaitingReply]]));
+		});
+		await participation.setAccount('alice');
+		expect(participation.status).toBe('ready');
+		expect(participation.replyNeededAt(1)).toBeNull();
+		expect(participation.replyNeededAt(2)).toBe(incoming);
 	});
 
 	it('keeps an incoming message pending until the same account sends a reply', async () => {
@@ -174,12 +245,20 @@ describe('participation', () => {
 		const oldBob = participation.setAccount('bob');
 		expect(participation.isParticipating(post(1))).toBe(false);
 		await participation.setAccount('ann');
+		const staleThread = { incoming: Date.parse('2026-12-03T18:00:00Z'), replied: -Infinity, participated: true, mentioned: true };
+		getDiscussionActivity.mock.calls[0][1](3, staleThread);
+		getDiscussionActivity.mock.calls[1][1](5, staleThread);
 		bob.reject(new Error('stale request'));
 		alice.resolve(activity([2], [2]));
 		await Promise.all([oldAlice, oldBob]);
 		expect(participation.login).toBe('ann');
 		expect(participation.status).toBe('ready');
 		expect(participation.isParticipating(post(2))).toBe(false);
+		for (const number of [3, 5]) {
+			expect(participation.isParticipating(post(number))).toBe(false);
+			expect(participation.isMentioned(post(number))).toBe(false);
+			expect(participation.replyNeededAt(number)).toBeNull();
+		}
 		expect(participation.isParticipating(post(4))).toBe(true);
 		expect(participation.isMentioned(post(2))).toBe(false);
 		expect(participation.isMentioned(post(4))).toBe(true);

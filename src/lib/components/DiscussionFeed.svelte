@@ -19,7 +19,7 @@
 
 	const filters = [
 		{ id: 'all', label: 'All', requiresAccount: false },
-		{ id: 'needs-reply', label: 'Needs reply', requiresAccount: true },
+		{ id: 'needs-reply', label: 'Awaiting reply', requiresAccount: true },
 		{ id: 'unread', label: 'Unread', requiresAccount: false },
 		{ id: 'read', label: 'Read', requiresAccount: false },
 		{ id: 'participating', label: 'Participating', requiresAccount: true },
@@ -66,7 +66,7 @@
 	const matching = $derived(feeds[active].discussions);
 	const message = $derived({
 		all: emptyMessage,
-		'needs-reply': 'No discussions need a reply from you here.',
+		'needs-reply': 'No discussions are awaiting your reply here.',
 		unread: 'No unread discussions.',
 		read: 'No discussions read yet.',
 		participating: 'No discussions you’ve participated in here.',

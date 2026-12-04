@@ -43,7 +43,7 @@
 		<aside class="min-w-0 rounded-xl border border-fd-border bg-fd-card p-3 lg:order-2 lg:p-4">
 			<Sidebar categories={ui.categories} sections={ui.sections} />
 		</aside>
-		<div class="min-w-0">
+		<div id="discussion-feed" class="min-w-0 scroll-mt-20">
 			<div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
 				<h2 class="text-xl font-semibold tracking-tight sm:text-2xl">Latest discussions</h2>
 				<span class="text-sm text-fd-muted-foreground">{ui.home.totalCount} {ui.home.totalCount === 1 ? 'discussion' : 'discussions'}</span>

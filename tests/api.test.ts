@@ -329,6 +329,7 @@ describe('getDiscussionActivity', () => {
 	) => gqlOk({ viewer: { login }, repository: { nameWithOwner: repo, discussions: posts } });
 
 	it('collects participation, mentions, incoming messages, and later own replies across all three connections', async () => {
+		const onThread = vi.fn();
 		fetchMock.mockResolvedValueOnce(activity(page([
 			thread(1, message('ALICE', early, mention), page([
 				comment('own', message('Alice', early), page([], 'reply-cursor'))
@@ -339,12 +340,15 @@ describe('getDiscussionActivity', () => {
 		], 'discussion-cursor')))
 			.mockResolvedValueOnce(gqlOk({ node: { comments: page([comment('own-later', message('alice', latest))]) } }))
 			.mockResolvedValueOnce(gqlOk({ node: { replies: page([null, message('bob', later)]) } }))
-			.mockResolvedValueOnce(activity(page([
-				thread(4, message('bob'), page([comment('quoted', message(null, later, mention))])),
-				thread(5, message('Bob'), page([comment('unrelated', message('bob', later))]))
-			])));
+			.mockImplementationOnce(async () => {
+				expect(onThread.mock.calls.map(([number]) => number)).toEqual([1, 2, 3]);
+				return activity(page([
+					thread(4, message('bob'), page([comment('quoted', message(null, later, mention))])),
+					thread(5, message('Bob'), page([comment('unrelated', message('bob', later))]))
+				]));
+			});
 
-		expect(await api.getDiscussionActivity('alice')).toEqual({
+		expect(await api.getDiscussionActivity('alice', onThread)).toEqual({
 			participated: [1],
 			mentioned: [2, 4],
 			replies: new Map([
@@ -353,8 +357,12 @@ describe('getDiscussionActivity', () => {
 				[4, { incoming: Date.parse(later), replied: -Infinity }]
 			])
 		});
+		expect(onThread).toHaveBeenNthCalledWith(1, 1, {
+			participated: true, mentioned: false, incoming: Date.parse(later), replied: Date.parse(latest)
+		});
+		expect(onThread.mock.calls.map(([number]) => number)).toEqual([1, 2, 3, 4, 5]);
 		const requests = fetchMock.mock.calls.map((call) => JSON.parse(call[1].body));
-		expect(requests[0].query).toContain('field: CREATED_AT, direction: ASC');
+		expect(requests[0].query).toContain('field: UPDATED_AT, direction: DESC');
 		expect(requests[0].variables).toEqual({ owner: 'o', repo: 'r', after: null });
 		expect(requests[1].variables).toEqual({ id: 'discussion-1', after: 'comment-cursor' });
 		expect(requests[2].variables).toEqual({ id: 'own', after: 'reply-cursor' });

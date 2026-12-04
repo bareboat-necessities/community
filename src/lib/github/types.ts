@@ -66,6 +66,7 @@ export interface Reply {
 	reactionGroups: ReactionGroup[];
 	isAnswer?: boolean;
 	isMinimized?: boolean;
+	deletedAt?: string | null;
 	viewerCanDelete?: boolean;
 }
 

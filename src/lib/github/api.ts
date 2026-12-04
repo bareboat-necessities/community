@@ -212,10 +212,10 @@ type ReplyActivityThread = ReplyActivityMessage & {
 };
 const REPLY_ACTIVITY_MESSAGE = 'author { login } bodyHTML createdAt lastEditedAt';
 const REPLY_ACTIVITY_PAGE = 'pageInfo { endCursor hasNextPage }';
-const REPLY_ACTIVITY_REPLIES = `${REPLY_ACTIVITY_PAGE} nodes { ${REPLY_ACTIVITY_MESSAGE} isMinimized }`;
+const REPLY_ACTIVITY_REPLIES = `${REPLY_ACTIVITY_PAGE} nodes { ${REPLY_ACTIVITY_MESSAGE} isMinimized deletedAt }`;
 const REPLY_ACTIVITY_COMMENTS = `${REPLY_ACTIVITY_PAGE}
 	nodes {
-		id ${REPLY_ACTIVITY_MESSAGE} isMinimized
+		id ${REPLY_ACTIVITY_MESSAGE} isMinimized deletedAt
 		replies(first: 25) { ${REPLY_ACTIVITY_REPLIES} }
 	}`;
 
@@ -269,8 +269,11 @@ async function collectThreadActivity(thread: ReplyActivityThread, login: string)
 	return collectDiscussionActivity({ ...thread, comments: { nodes: complete } }, login);
 }
 
-/** Read activity from repository discussions, including their replies, independent of GitHub's search index. */
-export async function getDiscussionActivity(login: string): Promise<{
+/** Read activity newest first, reporting each discussion after loading all its comments and replies. */
+export async function getDiscussionActivity(
+	login: string,
+	onThread?: (number: number, activity: DiscussionActivity) => void
+): Promise<{
 	participated: number[];
 	mentioned: number[];
 	replies: Map<number, ReplyActivity>;
@@ -292,7 +295,7 @@ export async function getDiscussionActivity(login: string): Promise<{
 				viewer { login }
 				repository(owner: $owner, name: $repo) {
 					nameWithOwner
-					discussions(first: 20, after: $after, orderBy: { field: CREATED_AT, direction: ASC }) {
+					discussions(first: 20, after: $after, orderBy: { field: UPDATED_AT, direction: DESC }) {
 						${REPLY_ACTIVITY_PAGE}
 						nodes {
 							id number ${REPLY_ACTIVITY_MESSAGE}
@@ -308,10 +311,13 @@ export async function getDiscussionActivity(login: string): Promise<{
 
 		for (const thread of data.repository.discussions.nodes) {
 			if (!thread) continue;
-			const { participated: joined, mentioned: addressed, incoming, replied } = await collectThreadActivity(thread, user);
+			const activity = await collectThreadActivity(thread, user);
+			const { participated: joined, mentioned: addressed, incoming, replied } = activity;
 			if (joined) participated.push(thread.number);
 			if (addressed) mentioned.push(thread.number);
 			if (Number.isFinite(incoming)) replies.set(thread.number, { incoming, replied });
+			else replies.delete(thread.number);
+			onThread?.(thread.number, activity);
 		}
 		after = nextActivityCursor(data.repository.discussions.pageInfo, cursors);
 	} while (after !== undefined);
@@ -364,13 +370,13 @@ export async function getDiscussion(number: number): Promise<Discussion> {
 						totalCount
 						pageInfo { endCursor hasNextPage }
 						nodes {
-							id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete
+							id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete deletedAt
 							${ACTOR}
 							${REACTIONS}
 							replies(first: 100) {
 								totalCount
 								nodes {
-									id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete
+									id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete deletedAt
 									${ACTOR}
 									${REACTIONS}
 								}

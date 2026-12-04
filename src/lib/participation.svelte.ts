@@ -60,7 +60,13 @@ class Participation {
 	private async load(account: string, request: number) {
 		this.checkedAt = Date.now();
 		try {
-			const fetched = await getDiscussionActivity(account);
+			const fetched = await getDiscussionActivity(account, (number, activity) => {
+				if (request !== this.request) return;
+				if (activity.participated) this.numbers.add(number);
+				if (activity.mentioned) this.mentions.add(number);
+				if (Number.isFinite(activity.incoming)) this.replies.set(number, activity);
+				else this.replies.delete(number);
+			});
 			if (request !== this.request) return;
 			for (const number of fetched.participated) this.numbers.add(number);
 			for (const number of fetched.mentioned) this.mentions.add(number);
