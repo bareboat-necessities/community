@@ -7,6 +7,8 @@ const first = { id: 'D_one', createdAt: '2026-12-01T10:15:00Z' };
 const reply = { ...first, updatedAt: '2026-12-01T11:20:00Z' };
 const second = { ...first, id: 'D_two' };
 const guestKey = 'dk:read:v1:bbn/forum:guest:D_one';
+const guestBulkKey = 'dk:read:v1:bbn/forum:bulk-read:guest';
+const noon = Date.parse('2026-12-01T12:00:00Z');
 let readState: typeof import('$lib/read-state.svelte').readState;
 
 beforeEach(async () => {
@@ -25,6 +27,7 @@ describe('readState', () => {
 	it('waits for an account or the guest scope to be selected', () => {
 		expect(readState.isUnread(first)).toBe(false);
 		readState.markRead(first);
+		readState.markAllRead([first]);
 		expect(localStorage.length).toBe(0);
 		readState.setAccount(null);
 		expect(readState.isUnread(first)).toBe(true);
@@ -103,6 +106,80 @@ describe('readState', () => {
 		expect(readState.isUnread(first)).toBe(true);
 		readState.setAccount(null);
 		expect(readState.isUnread(first)).toBe(false);
+	});
+
+	it('marks discussions and late-loading reply activity through the bulk action time', () => {
+		vi.spyOn(Date, 'now').mockReturnValue(noon);
+		readState.setAccount(null);
+		readState.markAllRead([first]);
+
+		expect(readState.isUnread(first)).toBe(false);
+		expect(readState.isUnread(second)).toBe(false);
+		expect(readState.isRevisionUnread(second.id, noon)).toBe(false);
+		expect(readState.isRevisionUnread(second.id, noon + 1)).toBe(true);
+		expect(readState.isUnread({ ...first, updatedAt: new Date(noon + 1).toISOString() })).toBe(true);
+		expect(localStorage.getItem(guestBulkKey)).toBe(String(noon));
+		expect(localStorage.getItem(guestKey)).toBeNull();
+	});
+
+	it('preserves known revisions ahead of the clock without catching up later activity on other discussions', () => {
+		vi.spyOn(Date, 'now').mockReturnValue(noon);
+		readState.setAccount(null);
+		const ahead = { ...first, updatedAt: new Date(noon + 2_000).toISOString() };
+		readState.markAllRead([{ ...ahead, replyAt: noon + 4_000 }, { ...second, replyAt: null }]);
+
+		expect(readState.isUnread(ahead)).toBe(false);
+		expect(readState.isRevisionUnread(first.id, noon + 4_000)).toBe(false);
+		expect(readState.isRevisionUnread(first.id, noon + 4_001)).toBe(true);
+		expect(readState.isRevisionUnread(second.id, noon + 1)).toBe(true);
+		expect(localStorage.getItem(guestBulkKey)).toBe(String(noon));
+		expect(localStorage.getItem(guestKey)).toBe(String(noon + 4_000));
+	});
+
+	it('reloads the bulk cutoff only for the account and repository that marked it', async () => {
+		vi.spyOn(Date, 'now').mockReturnValue(noon);
+		readState.setAccount('TESS');
+		readState.markAllRead([]);
+		vi.resetModules();
+		const nextVisit = (await import('$lib/read-state.svelte')).readState;
+		nextVisit.setAccount('tess');
+		expect(nextVisit.isUnread(first)).toBe(false);
+		nextVisit.setAccount(null);
+		expect(nextVisit.isUnread(first)).toBe(true);
+		nextVisit.setAccount('other');
+		expect(nextVisit.isUnread(first)).toBe(true);
+
+		vi.resetModules();
+		mockConfig.repo = { owner: 'BBN', name: 'Another' };
+		const otherForum = (await import('$lib/read-state.svelte')).readState;
+		otherForum.setAccount('tess');
+		expect(otherForum.isUnread(first)).toBe(true);
+	});
+
+	it('synchronizes the bulk cutoff and repairs an older write from another tab', () => {
+		vi.spyOn(Date, 'now').mockReturnValue(noon - 1_000);
+		readState.setAccount(null);
+		localStorage.setItem(guestBulkKey, String(noon));
+		readState.syncStorage(new StorageEvent('storage', { key: guestBulkKey, newValue: String(noon), storageArea: localStorage }));
+		readState.markAllRead([]);
+		expect(localStorage.getItem(guestBulkKey)).toBe(String(noon));
+
+		const stale = String(noon - 1_000);
+		localStorage.setItem(guestBulkKey, stale);
+		readState.syncStorage(new StorageEvent('storage', { key: guestBulkKey, newValue: stale, storageArea: localStorage }));
+		expect(localStorage.getItem(guestBulkKey)).toBe(String(noon));
+		expect(readState.isRevisionUnread(first.id, noon)).toBe(false);
+		expect(readState.isRevisionUnread(first.id, noon + 1)).toBe(true);
+	});
+
+	it('tracks the bulk cutoff in the active tab when storage is blocked', () => {
+		vi.spyOn(Date, 'now').mockReturnValue(noon);
+		vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+		vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+		readState.setAccount(null);
+		readState.markAllRead([]);
+		expect(readState.isUnread(second)).toBe(false);
+		expect(readState.isRevisionUnread(second.id, noon + 1)).toBe(true);
 	});
 
 	it('synchronizes a newer marker and repairs a concurrent stale write', () => {

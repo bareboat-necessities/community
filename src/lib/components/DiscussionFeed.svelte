@@ -6,6 +6,7 @@
 	import type { DiscussionListItem } from '$lib/github/types';
 	import { participation } from '$lib/participation.svelte';
 	import { readState } from '$lib/read-state.svelte';
+	import { ui } from '$lib/ui.svelte';
 	import DiscussionRow from './DiscussionRow.svelte';
 	import PinnedList from './PinnedList.svelte';
 	import ReplyEnvelope from './ReplyEnvelope.svelte';
@@ -29,6 +30,7 @@
 	type Feed = { pinned: DiscussionListItem[]; discussions: DiscussionListItem[] };
 	const filterId = $props.id();
 	let visible = $state(forumConfig.content.pageSize);
+	let readNotice = $state('');
 	const filter = $derived(filters.find(({ id }) => id === page.url.searchParams.get('filter')) ?? filters[0]);
 	const active = $derived(!auth.signedIn && filter.requiresAccount ? 'all' : filter.id);
 	const accountFilter = $derived(auth.signedIn && filter.requiresAccount);
@@ -80,39 +82,62 @@
 		visible = forumConfig.content.pageSize;
 		void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
 	}
+
+	function markAllAsRead() {
+		const posts = [...ui.pinned, ...(ui.home?.nodes ?? discussions)];
+		readState.markAllRead(posts.map(({ id, number, createdAt, updatedAt }) => ({
+			id,
+			createdAt,
+			updatedAt,
+			replyAt: auth.signedIn ? participation.replyNeededAt(number) : null
+		})));
+		readNotice = 'All discussions marked as read.';
+	}
 </script>
 
-<div class="mb-4 flex flex-wrap gap-1.5" role="group" aria-label="Filter discussions">
-	{#each filters as option (option.id)}
-		{#if !option.requiresAccount || auth.signedIn}
-			{@const count = feeds[option.id].pinned.length + feeds[option.id].discussions.length}
-			{@const resultLabel = `${count} ${count === 1 ? 'discussion' : 'discussions'}`}
-			{@const hasMatches = option.id !== 'all' && count > 0}
-			{@const known = !option.requiresAccount || participation.status === 'ready'}
-			<button
-				type="button"
-				aria-label={option.label}
-				aria-describedby={option.id === 'all' ? undefined : `${filterId}-${option.id}`}
-				aria-pressed={active === option.id}
-				onclick={() => selectFilter(option.id)}
-				class="inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring aria-pressed:border-fd-primary aria-pressed:ring-1 aria-pressed:ring-fd-primary {hasMatches
-					? 'border-fd-primary/35 bg-fd-accent text-fd-accent-foreground'
-					: 'border-fd-border bg-fd-card text-fd-muted-foreground'}"
-			>
-				{#if option.id === 'needs-reply'}<ReplyEnvelope />{/if}
-				{option.label}
-				{#if option.id !== 'all'}
-					<span aria-hidden="true" class="min-w-5 rounded-full px-1.5 py-0.5 text-center text-xs leading-none font-semibold tabular-nums {hasMatches ? 'bg-fd-primary text-fd-primary-foreground' : 'bg-fd-muted text-fd-muted-foreground'}">
-						{known ? count : count ? `${count}+` : activityPending ? '…' : '—'}
-					</span>
-					<span id={`${filterId}-${option.id}`} class="sr-only">
-						{known ? resultLabel : count ? `At least ${resultLabel}` : activityPending ? 'Checking for discussions' : 'Count unavailable'}
-					</span>
-				{/if}
-			</button>
-		{/if}
-	{/each}
+<div class="mb-4 flex flex-wrap items-start justify-between gap-2">
+	<div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter discussions">
+		{#each filters as option (option.id)}
+			{#if !option.requiresAccount || auth.signedIn}
+				{@const count = feeds[option.id].pinned.length + feeds[option.id].discussions.length}
+				{@const resultLabel = `${count} ${count === 1 ? 'discussion' : 'discussions'}`}
+				{@const hasMatches = option.id !== 'all' && count > 0}
+				{@const known = !option.requiresAccount || participation.status === 'ready'}
+				<button
+					type="button"
+					aria-label={option.label}
+					aria-describedby={option.id === 'all' ? undefined : `${filterId}-${option.id}`}
+					aria-pressed={active === option.id}
+					onclick={() => selectFilter(option.id)}
+					class="inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring aria-pressed:border-fd-primary aria-pressed:ring-1 aria-pressed:ring-fd-primary {hasMatches
+						? 'border-fd-primary/35 bg-fd-accent text-fd-accent-foreground'
+						: 'border-fd-border bg-fd-card text-fd-muted-foreground'}"
+				>
+					{#if option.id === 'needs-reply'}<ReplyEnvelope />{/if}
+					{option.label}
+					{#if option.id !== 'all'}
+						<span aria-hidden="true" class="min-w-5 rounded-full px-1.5 py-0.5 text-center text-xs leading-none font-semibold tabular-nums {hasMatches ? 'bg-fd-primary text-fd-primary-foreground' : 'bg-fd-muted text-fd-muted-foreground'}">
+							{known ? count : count ? `${count}+` : activityPending ? '…' : '—'}
+						</span>
+						<span id={`${filterId}-${option.id}`} class="sr-only">
+							{known ? resultLabel : count ? `At least ${resultLabel}` : activityPending ? 'Checking for discussions' : 'Count unavailable'}
+						</span>
+					{/if}
+				</button>
+			{/if}
+		{/each}
+	</div>
+	<button
+		type="button"
+		onclick={markAllAsRead}
+		title="Mark all discussions in the forum as read"
+		class="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-fd-border bg-fd-card px-3 py-1.5 text-sm font-medium text-fd-link hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring"
+	>
+		<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 12 4 4 7-8m-3.5 7.5L13 18l8-9" /></svg>
+		Mark all as read
+	</button>
 </div>
+<p role="status" class="sr-only">{readNotice}</p>
 
 {#if pending}
 	<p role="status" class="mb-3 text-sm text-fd-muted-foreground">

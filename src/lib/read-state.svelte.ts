@@ -7,6 +7,10 @@ interface DiscussionRevision {
 	updatedAt?: string;
 }
 
+interface BulkDiscussionRevision extends DiscussionRevision {
+	replyAt?: number | null;
+}
+
 const { owner, name } = forumConfig.repo;
 const repositoryPrefix = `dk:read:v1:${owner.toLowerCase()}/${name.toLowerCase()}:`;
 const unseen = Number.NEGATIVE_INFINITY;
@@ -45,12 +49,15 @@ function isLocalStorageEvent(event: StorageEvent): boolean {
 }
 
 class ReadState {
-	private scope = $state<string | null>(null);
+	private scope = $state<{ discussions: string; bulkRead: string } | null>(null);
 	private readonly revisions = new SvelteMap<string, number>();
 
 	setAccount(login: string | null): void {
 		const account = login === null ? 'guest' : `account:${encodeURIComponent(login.toLowerCase())}`;
-		this.scope = `${repositoryPrefix}${account}:`;
+		this.scope = {
+			discussions: `${repositoryPrefix}${account}:`,
+			bulkRead: `${repositoryPrefix}bulk-read:${account}`
+		};
 	}
 
 	private latestRevision(key: string): number {
@@ -62,7 +69,9 @@ class ReadState {
 	}
 
 	isRevisionUnread(discussionId: string, revision: number): boolean {
-		return this.scope !== null && revision > this.latestRevision(this.scope + discussionId);
+		return this.scope !== null &&
+			revision > this.latestRevision(this.scope.bulkRead) &&
+			revision > this.latestRevision(this.scope.discussions + discussionId);
 	}
 
 	markRead(discussion: DiscussionRevision): void {
@@ -71,8 +80,26 @@ class ReadState {
 
 	markRevisionRead(discussionId: string, revision: number): void {
 		if (this.scope === null) return;
+		this.advanceRevision(this.scope.discussions + discussionId, revision);
+	}
+
+	markAllRead(discussions: readonly BulkDiscussionRevision[]): void {
+		if (this.scope === null) return;
+		const key = this.scope.bulkRead;
+		// Discussions and replies still loading are read through the click time.
+		this.advanceRevision(key, Date.now());
+		const cutoff = this.latestRevision(key);
+		for (const discussion of discussions) {
+			// Keep any already-visible revisions ahead of this device's clock local to that discussion.
+			const updatedAt = revisionOf(discussion);
+			const replyAt = discussion.replyAt ?? unseen;
+			if (updatedAt > cutoff) this.markRevisionRead(discussion.id, updatedAt);
+			if (replyAt > cutoff) this.markRevisionRead(discussion.id, replyAt);
+		}
+	}
+
+	private advanceRevision(key: string, revision: number): void {
 		if (!Number.isFinite(revision)) return;
-		const key = this.scope + discussionId;
 		if (revision <= this.latestRevision(key)) return;
 		this.revisions.set(key, revision);
 		storeRevision(key, revision);
