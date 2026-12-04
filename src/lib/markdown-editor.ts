@@ -132,6 +132,7 @@ export const emojiGroups = [
 export interface MarkdownFormatOptions {
 	alertType?: GitHubAlertType;
 	emoji?: string;
+	mention?: string;
 }
 
 interface Snippet {
@@ -250,6 +251,12 @@ export function formatMarkdown(text: string, start: number, end: number, format:
 	const replaceEnd = format === 'footnote' ? text.length : end;
 	const after = text.slice(replaceEnd);
 	let { prefix, selection, suffix } = formats[format](text.slice(start, end), text, text.slice(end, replaceEnd), options);
+	if (format === 'mention' && options.mention) {
+		const leadingSpace = /[\p{L}\p{N}_@-]$/u.test(before) ? ' ' : '';
+		const trailingSpace = !after || /^[\p{L}\p{N}_@-]/u.test(after) ? ' ' : '';
+		prefix = `${leadingSpace}@${options.mention}${trailingSpace}`;
+		selection = '';
+	}
 
 	if (blocks.has(format)) {
 		if (before && !before.endsWith('\n\n')) prefix = (before.endsWith('\n') ? '\n' : '\n\n') + prefix;
@@ -266,4 +273,17 @@ export function formatMarkdown(text: string, start: number, end: number, format:
 		replaceEnd,
 		replacement
 	};
+}
+
+/** Use the current selection or extend a caret inside a partially typed mention. */
+export function mentionSelection(text: string, start: number, end: number) {
+	if (start === end) {
+		const prefix = /(?:^|[^\p{L}\p{N}_.@-])(@[a-z\d-]{0,39})$/iu.exec(text.slice(0, start))?.[1];
+		if (prefix) {
+			start -= prefix.length;
+			end += text.slice(end).match(/^[a-z\d-]*/i)![0].length;
+		}
+	}
+	const query = text.slice(start, end).trim().replace(/^@/, '');
+	return { start, end, query: /^[a-z\d-]{0,39}$/i.test(query) ? query : '' };
 }

@@ -3,6 +3,7 @@ import { forumConfig } from '$lib/config';
 import { auth } from './auth.svelte';
 import { collectDiscussionActivity, type DiscussionActivity, type ReplyActivity, type ReplyActivityDiscussion } from './reply-activity';
 import type {
+	Actor,
 	Category,
 	Discussion,
 	DiscussionEdit,
@@ -376,6 +377,7 @@ export async function getDiscussion(number: number): Promise<Discussion> {
 							${REACTIONS}
 							replies(first: 100) {
 								totalCount
+								pageInfo { endCursor hasNextPage }
 								nodes {
 									id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete deletedAt
 									${ACTOR}
@@ -391,6 +393,93 @@ export async function getDiscussion(number: number): Promise<Discussion> {
 	);
 	if (!data.repository.discussion) throw new GitHubError('Discussion not found.', 404);
 	return data.repository.discussion;
+}
+
+type ParticipantPost = Pick<Reply, 'author' | 'isMinimized' | 'deletedAt'>;
+type ParticipantComment = ParticipantPost & {
+	id: string;
+	replies: ActivityPage<ParticipantPost>;
+};
+const PARTICIPANT_FIELDS = `${ACTOR} isMinimized deletedAt`;
+const PARTICIPANT_REPLIES = `${REPLY_ACTIVITY_PAGE} nodes { ${PARTICIPANT_FIELDS} }`;
+
+/** Read the authors on pages beyond the comments and replies already loaded in the thread. */
+export async function listAdditionalDiscussionParticipants(discussion: Discussion): Promise<Actor[]> {
+	const token = auth.token;
+	if (!token) return [];
+
+	function fetchPage<T>(query: string, id: string, after: string) {
+		if (auth.token !== token) throw new GitHubError('Your GitHub sign-in changed. Please retry.');
+		return gql<T>(query, { id, after }, { tolerateNotFound: true });
+	}
+
+	const actors = new Map<string, Actor>();
+	function include(post: ParticipantPost) {
+		if (!post.author || post.isMinimized || post.deletedAt) return;
+		actors.set(post.author.login.toLowerCase(), post.author);
+	}
+
+	const extraComments = await activityNodes<ParticipantComment>(
+		{ nodes: [], pageInfo: discussion.comments.pageInfo },
+		async (after) => {
+			const data = await fetchPage<{ node: { comments?: ActivityPage<ParticipantComment> } | null }>(
+				`query ($id: ID!, $after: String!) {
+					node(id: $id) { ... on Discussion {
+						comments(first: 100, after: $after) {
+							${REPLY_ACTIVITY_PAGE}
+							nodes {
+								id ${PARTICIPANT_FIELDS}
+								replies(first: 100) { ${PARTICIPANT_REPLIES} }
+							}
+						}
+					} }
+				}`,
+				discussion.id,
+				after
+			);
+			return data.node?.comments ?? null;
+		}
+	);
+	for (const comment of extraComments) {
+		include(comment);
+		for (const reply of comment.replies.nodes) {
+			if (reply) include(reply);
+		}
+	}
+	for (const comment of [...discussion.comments.nodes, ...extraComments]) {
+		if (!comment.replies.pageInfo?.hasNextPage) continue;
+		const replies = await activityNodes<ParticipantPost>({ nodes: [], pageInfo: comment.replies.pageInfo }, async (after) => {
+			const data = await fetchPage<{ node: { replies?: ActivityPage<ParticipantPost> } | null }>(
+				`query ($id: ID!, $after: String!) {
+					node(id: $id) { ... on DiscussionComment {
+						replies(first: 100, after: $after) { ${PARTICIPANT_REPLIES} }
+					} }
+				}`,
+				comment.id,
+				after
+			);
+			return data.node?.replies ?? null;
+		});
+		for (const reply of replies) include(reply);
+	}
+	return [...actors.values()];
+}
+
+/** Search GitHub username matches for the people picker. */
+export async function searchMentionUsers(query: string): Promise<(Actor & { name?: string | null })[]> {
+	const login = query.trim().replace(/^@/, '');
+	if (!auth.token || !/^[a-z0-9][a-z0-9-]{1,38}$/i.test(login)) return [];
+
+	type User = Actor & { name: string | null };
+	const data = await gql<{ search: { nodes: Array<User | Record<string, never> | null> } }>(
+		`query ($q: String!) {
+			search(query: $q, type: USER, first: 10) {
+				nodes { ... on User { login name avatarUrl url } }
+			}
+		}`,
+		{ q: `${login} in:login type:user` }
+	);
+	return data.search.nodes.filter((node): node is User => Boolean(node?.login));
 }
 
 export async function searchDiscussions(term: string): Promise<SearchResult> {

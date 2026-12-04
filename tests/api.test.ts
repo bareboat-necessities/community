@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import type { Discussion } from '$lib/github/types';
 
 const { mockConfig, mockAuth, invalidateCache } = vi.hoisted(() => {
 	const invalidateCache = vi.fn();
@@ -280,12 +281,106 @@ describe('getDiscussion', () => {
 		expect(await api.getDiscussion(7)).toEqual(discussion);
 		const { query } = JSON.parse(fetchMock.mock.calls[0][1].body);
 		expect(query).toMatch(/comments\(first: 100\)[\s\S]*nodes \{\s*id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete/);
-		expect(query).toMatch(/replies\(first: 100\)[\s\S]*nodes \{\s*id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete/);
+		expect(query).toMatch(/replies\(first: 100\)[\s\S]*pageInfo \{ endCursor hasNextPage \}[\s\S]*nodes \{\s*id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete/);
 	});
 
 	it('throws when it does not exist', async () => {
 		fetchMock.mockResolvedValue(gqlOk({ repository: { discussion: null } }));
 		await expect(api.getDiscussion(999)).rejects.toThrow(/not found/i);
+	});
+});
+
+describe('listAdditionalDiscussionParticipants', () => {
+	const actor = (login: string) => ({ login, avatarUrl: '', url: `https://github.com/${login}` });
+	const author = (login: string) => ({ author: actor(login) });
+	const page = <T>(nodes: T[], endCursor: string | null = null) => ({
+		nodes,
+		pageInfo: { hasNextPage: endCursor !== null, endCursor }
+	});
+	const comment = (id: string, login: string, replies = page<unknown>([])) => ({ id, ...author(login), replies });
+	const discussion = (comments: ReturnType<typeof page<unknown>>) => ({ id: 'D', comments }) as Discussion;
+
+	it('loads overflow comments and both loaded and overflow reply branches, skipping unusable authors', async () => {
+		const thread = discussion(page([
+			comment('loaded', 'known-comment', page([author('known-reply')], 'loaded-reply-cursor'))
+		], 'comment-cursor'));
+		fetchMock.mockResolvedValueOnce(gqlOk({ node: { comments: page([
+			null,
+			comment('first-extra-comment', 'extra-comment', page([null, author('extra-inline-reply')], 'extra-reply-cursor')),
+			{ ...comment('hidden-comment', 'hidden'), isMinimized: true },
+			{ ...comment('deleted-comment', 'deleted'), deletedAt: '2026-01-01' }
+		], 'next-comment-cursor') } }));
+		fetchMock.mockResolvedValueOnce(gqlOk({ node: { comments: page([
+			comment('last-extra-comment', 'EXTRA-COMMENT'),
+			{ ...comment('missing-actor-comment', 'missing'), author: null }
+		]) } }));
+		fetchMock.mockResolvedValueOnce(gqlOk({ node: { replies: page([author('loaded-branch-reply')]) } }));
+		fetchMock.mockResolvedValueOnce(gqlOk({ node: { replies: page([author('extra-branch-reply')]) } }));
+
+		const result = await api.listAdditionalDiscussionParticipants(thread);
+		expect(result.map(({ login }) => login.toLowerCase())).toEqual([
+			'extra-comment', 'extra-inline-reply', 'loaded-branch-reply', 'extra-branch-reply'
+		]);
+		const requests = fetchMock.mock.calls.map((call) => JSON.parse(call[1].body));
+		expect(requests.map(({ variables }) => variables)).toEqual([
+			{ id: 'D', after: 'comment-cursor' },
+			{ id: 'D', after: 'next-comment-cursor' },
+			{ id: 'loaded', after: 'loaded-reply-cursor' },
+			{ id: 'first-extra-comment', after: 'extra-reply-cursor' }
+		]);
+		expect(requests[0].query).toContain('comments(first: 100, after: $after)');
+		expect(requests[2].query).toContain('replies(first: 100, after: $after)');
+	});
+
+	it('does not query a fully loaded thread or a signed-out viewer', async () => {
+		const oldCachedComment = { ...comment('legacy-comment', 'known'), replies: { nodes: [] } };
+		expect(await api.listAdditionalDiscussionParticipants(discussion(page([oldCachedComment])))).toEqual([]);
+		mockAuth.token = null;
+		expect(await api.listAdditionalDiscussionParticipants(discussion(page([], 'comment-cursor')))).toEqual([]);
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('tolerates discussions and comments vanishing during pagination', async () => {
+		const removed = {
+			ok: true,
+			status: 200,
+			json: async () => ({ data: { node: null }, errors: [{ type: 'NOT_FOUND' }] })
+		};
+		const thread = discussion(page([
+			comment('removed', 'known-comment', page([], 'reply-cursor'))
+		], 'comment-cursor'));
+		fetchMock.mockResolvedValueOnce(removed).mockResolvedValueOnce(removed);
+		expect(await api.listAdditionalDiscussionParticipants(thread)).toEqual([]);
+	});
+
+	it('never continues a scan under a different GitHub account', async () => {
+		fetchMock.mockResolvedValueOnce(gqlOk({
+			get node() {
+				mockAuth.token = 'new-account';
+				return { comments: page([], 'next') };
+			}
+		}));
+		await expect(api.listAdditionalDiscussionParticipants(discussion(page([], 'first')))).rejects.toThrow(/sign-in changed/i);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('searchMentionUsers', () => {
+	it('searches by username and returns only GitHub user accounts', async () => {
+		const user = { login: 'sailor-12', name: 'A. Sailor', avatarUrl: '', url: 'https://github.com/sailor-12' };
+		fetchMock.mockResolvedValue(gqlOk({ search: { nodes: [user, null, {}] } }));
+		expect(await api.searchMentionUsers('  @sailor-12 ')).toEqual([user]);
+		const request = JSON.parse(fetchMock.mock.calls[0][1].body);
+		expect(request.query).toContain('type: USER, first: 10');
+		expect(request.variables).toEqual({ q: 'sailor-12 in:login type:user' });
+	});
+
+	it('skips guests, short queries, and search qualifiers', async () => {
+		expect(await api.searchMentionUsers('a')).toEqual([]);
+		expect(await api.searchMentionUsers('ab type:org')).toEqual([]);
+		mockAuth.token = null;
+		expect(await api.searchMentionUsers('ab')).toEqual([]);
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });
 

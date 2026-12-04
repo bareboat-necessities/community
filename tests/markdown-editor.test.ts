@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertTypes, basicFormats, extraFormats, formatMarkdown, type MarkdownFormat } from '../src/lib/markdown-editor';
+import { alertTypes, basicFormats, extraFormats, formatMarkdown, mentionSelection, type MarkdownFormat } from '../src/lib/markdown-editor';
 
 describe('formatMarkdown', () => {
 	it.each([...basicFormats, ...extraFormats])('inserts an editable $label starter', ({ id }) => {
@@ -60,6 +60,18 @@ describe('formatMarkdown', () => {
 		expect(emoji).toMatchObject({ start: 12, end: 12, replaceStart: 2, replaceEnd: 6, replacement: ':sailboat:' });
 	});
 
+	it.each([
+		['', '', '@Alice '],
+		['Before ', ', after', '@Alice'],
+		['Before', 'after', ' @Alice ']
+	])('inserts a picked mention at the saved range between %j and %j', (before, after, replacement) => {
+		const start = before.length;
+		const edit = formatMarkdown(`${before}@alice${after}`, start, start + 6, 'mention', { mention: 'Alice' });
+		expect(edit.value).toBe(before + replacement + after);
+		expect(edit.start).toBe(start + replacement.length);
+		expect(edit.end).toBe(edit.start);
+	});
+
 	it.each(alertTypes)('inserts a $label alert with editable text', ({ id, label }) => {
 		const alert = formatMarkdown('', 0, 0, 'alert', { alertType: id });
 		expect(alert.value).toBe(`> [!${id}]\n> ${label} text`);
@@ -90,5 +102,18 @@ describe('formatMarkdown', () => {
 		expect(edit.value).toBe(before + '[^note-3]' + after + '\n\n[^note-3]: first\n    second');
 		expect(edit.value.slice(edit.start, edit.end)).toBe('first\n    second');
 		expect(edit.replaceEnd).toBe(text.length);
+	});
+});
+
+describe('mentionSelection', () => {
+	it('finds a partially typed mention even if the caret is inside the username', () => {
+		expect(mentionSelection('Hi @alice!', 6, 6)).toEqual({ start: 3, end: 9, query: 'alice' });
+		expect(mentionSelection('@', 1, 1)).toEqual({ start: 0, end: 1, query: '' });
+	});
+
+	it('preserves an explicit selection and ignores email addresses and non-login search text', () => {
+		expect(mentionSelection('Hi @Alice!', 3, 9)).toEqual({ start: 3, end: 9, query: 'Alice' });
+		expect(mentionSelection('user@sample.test', 11, 11)).toEqual({ start: 11, end: 11, query: '' });
+		expect(mentionSelection('some words', 0, 10)).toEqual({ start: 0, end: 10, query: '' });
 	});
 });

@@ -4,11 +4,13 @@
 	import { forumConfig } from '$lib/config';
 	import { renderMarkdown } from '$lib/github/api';
 	import { auth } from '$lib/github/auth.svelte';
+	import type { Actor } from '$lib/github/types';
 	import {
 		alertTypes,
 		emojiGroups,
 		extraFormatGroups,
 		formatMarkdown,
+		mentionSelection,
 		pickerFormats,
 		primaryFormats,
 		secondaryFormats,
@@ -16,6 +18,7 @@
 		type MarkdownFormat,
 		type MarkdownFormatOptions
 	} from '$lib/markdown-editor';
+	import MentionPicker from './MentionPicker.svelte';
 
 	let {
 		value = $bindable(''),
@@ -23,14 +26,32 @@
 		uploadDisabled = false,
 		placeholder = 'Write in Markdown…',
 		label = 'Markdown text',
-		rows = 6
-	}: { value?: string; uploading?: boolean; uploadDisabled?: boolean; placeholder?: string; label?: string; rows?: number } = $props();
+		rows = 6,
+		mentionPeople,
+		loadingMentionPeople,
+		onMentionOpen,
+		retryMentionPeople
+	}: {
+		value?: string;
+		uploading?: boolean;
+		uploadDisabled?: boolean;
+		placeholder?: string;
+		label?: string;
+		rows?: number;
+		mentionPeople?: readonly Actor[];
+		loadingMentionPeople?: boolean;
+		onMentionOpen?: () => void;
+		retryMentionPeople?: () => void;
+	} = $props();
 
 	let textarea: HTMLTextAreaElement;
 	let tab = $state<'write' | 'preview'>('write');
-	type FormatMenu = 'formats' | (typeof pickerFormats)[number]['id'];
+	type FormatMenu = 'formats' | 'mention' | (typeof pickerFormats)[number]['id'];
 	let formatMenu = $state<FormatMenu | null>(null);
 	let emojiQuery = $state('');
+	let mentionQuery = $state('');
+	let mentionButton = $state<HTMLButtonElement>();
+	let mentionPicker = $state<{ focus: () => void }>();
 	let menuTrigger: HTMLButtonElement | undefined;
 	let closeButton = $state<HTMLButtonElement>();
 	let savedSelection: { draft: string; start: number; end: number } | undefined;
@@ -152,14 +173,22 @@
 			closeFormatMenu();
 			return;
 		}
-		menuTrigger = trigger;
 		// Keep the editing range while the picker temporarily owns keyboard focus.
 		savedSelection = editorSelection();
+		menuTrigger = next === 'mention' ? mentionButton : trigger;
 		emojiQuery = '';
+		if (next === 'mention') {
+			const { draft, start, end } = savedSelection;
+			const selection = mentionSelection(draft, start, end);
+			savedSelection = { draft, start: selection.start, end: selection.end };
+			mentionQuery = selection.query;
+			onMentionOpen?.();
+		}
 		formatMenu = next;
 		if (next !== 'formats') {
 			await tick();
-			closeButton?.focus();
+			if (next === 'mention') mentionPicker?.focus();
+			else closeButton?.focus();
 		}
 	}
 
@@ -270,6 +299,18 @@
 				{#each primaryFormats as format (format.id)}
 					{@render formatButton(format)}
 				{/each}
+				{#if mentionPeople}
+					<button
+						bind:this={mentionButton}
+						type="button"
+						aria-label="Mention people"
+						aria-expanded={formatMenu === 'mention'}
+						class="{toolbarButton} text-sm font-semibold"
+						onpointerdown={(event) => event.preventDefault()}
+						onclick={(event) => toggleFormatMenu('mention', event.currentTarget)}
+						onkeydown={closeMenuOnEscape}
+					>@ Mention</button>
+				{/if}
 				{#each pickerFormats as format (format.id)}
 					<button
 						type="button"
@@ -319,7 +360,17 @@
 				<p class="mt-1.5 text-xs text-fd-muted-foreground">Files are public on upload. Up to 10 MiB each.</p>
 			{/if}
 		</div>
-		{#if formatMenu}
+		{#if formatMenu === 'mention' && mentionPeople}
+			<MentionPicker
+				bind:this={mentionPicker}
+				people={mentionPeople}
+				initialQuery={mentionQuery}
+				loadingParticipants={loadingMentionPeople}
+				retryParticipants={retryMentionPeople}
+				onselect={(login) => applyFormat('mention', { mention: login })}
+				onclose={closeFormatMenu}
+			/>
+		{:else if formatMenu}
 			<div class="border-b border-fd-border bg-fd-muted/40 p-2.5" role="group" aria-label={formatMenu === 'formats' ? 'More formatting options' : formatMenu === 'emoji' ? 'Choose emoji' : 'Choose alert'}>
 				{#if formatMenu === 'formats'}
 					<div class="grid items-start gap-2 sm:grid-cols-3">
@@ -332,7 +383,9 @@
 											type="button"
 											class="{editorButton} min-h-10 px-2 py-1.5 text-left text-sm leading-snug"
 											onpointerdown={(event) => event.preventDefault()}
-											onclick={() => applyFormat(format.id)}
+											onclick={(event) => format.id === 'mention' && mentionPeople
+												? toggleFormatMenu('mention', event.currentTarget)
+												: applyFormat(format.id)}
 											onkeydown={closeMenuOnEscape}
 										>{format.label}</button>
 									{/each}

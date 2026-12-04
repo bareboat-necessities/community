@@ -4,7 +4,7 @@
 	import { isDeletedComment } from '$lib/discussion-deletions';
 	import { addComment } from '$lib/github/api';
 	import { auth } from '$lib/github/auth.svelte';
-	import type { Comment, Reply } from '$lib/github/types';
+	import type { Actor, Comment, Reply } from '$lib/github/types';
 	import { ui } from '$lib/ui.svelte';
 	import { timeAgo } from '$lib/utils';
 	import DeleteDiscussionItem from './DeleteDiscussionItem.svelte';
@@ -19,7 +19,11 @@
 		githubThreadUrl,
 		onposted,
 		ondelete,
-		moderationEnabled
+		moderationEnabled,
+		mentionPeople,
+		loadingMentionPeople,
+		onMentionOpen,
+		retryMentionPeople
 	}: {
 		comment: Comment & { url?: string };
 		discussionId: string;
@@ -29,6 +33,10 @@
 		onposted: (reply: Reply) => void;
 		ondelete: (id: string) => Promise<void>;
 		moderationEnabled: boolean;
+		mentionPeople: readonly Actor[];
+		loadingMentionPeople: boolean;
+		onMentionOpen: () => void;
+		retryMentionPeople?: () => void;
 	} = $props();
 
 	let replying = $state(false);
@@ -185,7 +193,7 @@
 
 			{#if replying && !deleted}
 				<form onsubmit={submitReply} class="pt-1">
-					<MarkdownEditor bind:value={replyBody} bind:uploading uploadDisabled={busy || locked} label="Reply" rows={3} placeholder="Write a reply…" />
+					<MarkdownEditor bind:value={replyBody} bind:uploading uploadDisabled={busy || locked} label="Reply" rows={3} placeholder="Write a reply…" {mentionPeople} {loadingMentionPeople} {onMentionOpen} {retryMentionPeople} />
 					{#if error}<p role="alert" class="mt-2 text-sm text-red-500">{error}</p>{/if}
 					<div class="mt-2 flex justify-end gap-2">
 						<button

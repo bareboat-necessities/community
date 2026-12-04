@@ -21,12 +21,14 @@
 		deleteDiscussionComment,
 		getDiscussion,
 		isArticle,
+		listAdditionalDiscussionParticipants,
 		stripMarker,
 		toggleUpvote,
 		updateDiscussion
 	} from '$lib/github/api';
 	import { auth } from '$lib/github/auth.svelte';
-	import type { Discussion, Reply } from '$lib/github/types';
+	import { discussionParticipants } from '$lib/github/mention-people';
+	import type { Actor, Discussion, Reply } from '$lib/github/types';
 	import { fetchArchivedDiscussion } from '$lib/archive/client';
 	import { participation } from '$lib/participation.svelte';
 	import { readState } from '$lib/read-state.svelte';
@@ -45,6 +47,46 @@
 	let upvoteBusy = $state(false);
 	let viewRevision = 0;
 	let threadMutation = 0;
+	let additionalPeople = $state<Actor[]>([]);
+	let mentionLookupRequested = $state(false);
+	let mentionLookupAttempt = $state(0);
+	let loadingMentionPeople = $state(false);
+	let mentionLookupFailed = $state(false);
+
+	function requestMentionPeople() {
+		mentionLookupRequested = true;
+		if (mentionLookupFailed) mentionLookupAttempt++;
+	}
+
+	const mentionEditorProps = $derived({
+		mentionPeople: discussion ? discussionParticipants(discussion, additionalPeople) : [],
+		loadingMentionPeople,
+		onMentionOpen: requestMentionPeople,
+		retryMentionPeople: mentionLookupFailed ? requestMentionPeople : undefined
+	});
+
+	$effect(() => {
+		const thread = discussion;
+		const token = auth.token;
+		mentionLookupAttempt;
+		if (!mentionLookupRequested || !thread || !token) return;
+		let current = true;
+		loadingMentionPeople = true;
+		mentionLookupFailed = false;
+		untrack(() => listAdditionalDiscussionParticipants(thread)).then(
+			(people) => {
+				if (!current) return;
+				additionalPeople = people;
+				loadingMentionPeople = false;
+			},
+			() => {
+				if (!current) return;
+				loadingMentionPeople = false;
+				mentionLookupFailed = true;
+			}
+		);
+		return () => { current = false; };
+	});
 
 	const number = $derived.by(() => {
 		const param = page.params.number ?? '';
@@ -170,6 +212,10 @@
 		verifiedForModeration = false;
 		error = null;
 		discussion = null;
+		additionalPeople = [];
+		mentionLookupRequested = false;
+		loadingMentionPeople = false;
+		mentionLookupFailed = false;
 		editing = false;
 		editBusy = false;
 		commentBody = '';
@@ -513,6 +559,7 @@
 						onposted={replyHandler(discussion.id, comment.id)}
 						ondelete={removeComment}
 						moderationEnabled={canModerate}
+						{...mentionEditorProps}
 					/>
 				{/each}
 			</div>
@@ -541,7 +588,7 @@
 			{:else}
 				<form onsubmit={submitComment} class="mt-6">
 					<h3 class="mb-2 text-sm font-medium">Add a comment</h3>
-					<MarkdownEditor bind:value={commentBody} bind:uploading={commentUploading} uploadDisabled={posting} label="Comment" />
+					<MarkdownEditor bind:value={commentBody} bind:uploading={commentUploading} uploadDisabled={posting} label="Comment" {...mentionEditorProps} />
 					{#if postError}<p role="alert" class="mt-2 text-sm text-red-500">{postError}</p>{/if}
 					<div class="mt-3 flex justify-end">
 						<button

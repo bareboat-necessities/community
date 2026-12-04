@@ -73,7 +73,7 @@ export interface Reply {
 
 export interface Comment extends Reply {
 	isAnswer: boolean;
-	replies: { totalCount: number; nodes: Reply[] };
+	replies: { totalCount: number; pageInfo?: PageInfo; nodes: Reply[] };
 }
 
 export interface Discussion {
