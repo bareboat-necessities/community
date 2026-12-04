@@ -2,20 +2,23 @@ export const primaryFormats = [
 	{ id: 'bold', label: 'Bold', symbol: 'B' },
 	{ id: 'italic', label: 'Italic', symbol: 'I' },
 	{ id: 'heading', label: 'Heading', symbol: 'H' },
-	{ id: 'link', label: 'Link', symbol: 'Link' }
+	{ id: 'link', label: 'Link' }
+] as const;
+
+export const listFormats = [
+	{ id: 'bulletList', label: 'Bulleted list' },
+	{ id: 'numberedList', label: 'Numbered list' },
+	{ id: 'taskList', label: 'Task list' }
 ] as const;
 
 export const secondaryFormats = [
-	{ id: 'bulletList', label: 'Bulleted list', symbol: '• List' },
-	{ id: 'numberedList', label: 'Numbered list', symbol: '1. List' },
-	{ id: 'taskList', label: 'Task list', symbol: '☐ Task' },
-	{ id: 'quote', label: 'Quote', symbol: '❯' },
-	{ id: 'code', label: 'Inline code', symbol: '`…`' },
-	{ id: 'codeBlock', label: 'Code block', symbol: '{ }' },
+	{ id: 'quote', label: 'Quote' },
+	{ id: 'code', label: 'Inline code' },
+	{ id: 'codeBlock', label: 'Code block' },
 	{ id: 'strike', label: 'Strikethrough', symbol: 'S' }
 ] as const;
 
-export const basicFormats = [...primaryFormats, ...secondaryFormats] as const;
+export const basicFormats = [...primaryFormats, ...listFormats, ...secondaryFormats] as const;
 
 export const pickerFormats = [
 	{ id: 'emoji', label: 'Emoji' },

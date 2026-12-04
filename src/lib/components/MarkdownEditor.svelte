@@ -11,6 +11,7 @@
 		emojiGroups,
 		extraFormatGroups,
 		formatMarkdown,
+		listFormats,
 		mentionSelection,
 		pickerFormats,
 		primaryFormats,
@@ -19,6 +20,7 @@
 		type MarkdownFormat,
 		type MarkdownFormatOptions
 	} from '$lib/markdown-editor';
+	import MarkdownToolbarIcon from './MarkdownToolbarIcon.svelte';
 	import MentionPicker from './MentionPicker.svelte';
 
 	let {
@@ -74,7 +76,7 @@
 	const endpoint = attachmentEndpoint(forumConfig.auth.oauth.attachmentUrl);
 	const canAttach = $derived(Boolean(endpoint && auth.signedIn && auth.token));
 	const editorButton = 'rounded-md border border-fd-border bg-fd-card text-fd-foreground shadow-sm transition-colors hover:border-fd-primary/50 hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring disabled:opacity-50';
-	const toolbarButton = `${editorButton} inline-flex min-h-10 min-w-10 items-center justify-center gap-1 px-2 aria-expanded:border-fd-primary/60 aria-expanded:bg-fd-accent`;
+	const toolbarButton = `${editorButton} inline-flex min-h-11 min-w-10 items-center justify-center gap-1.5 px-2 aria-expanded:border-fd-primary/60 aria-expanded:bg-fd-accent sm:min-w-11`;
 	const shortcutFormats: Record<string, MarkdownFormat | undefined> = { b: 'bold', i: 'italic', k: 'link' };
 	const shortcuts: Partial<Record<MarkdownFormat, string>> = {
 		bold: 'Control+B Meta+B',
@@ -320,13 +322,17 @@
 		aria-label={format.label}
 		aria-keyshortcuts={shortcuts[format.id]}
 		title={format.label}
-		class="{toolbarButton} {format.id === 'heading' || format.id === 'bold' ? 'font-sans text-lg font-black' : 'font-mono text-sm font-semibold'}"
-		class:italic={format.id === 'italic'}
-		class:line-through={format.id === 'strike'}
+		class={toolbarButton}
 		onpointerdown={(event) => event.preventDefault()}
 		onclick={() => applyFormat(format.id)}
 		onkeydown={closeMenuOnEscape}
-	>{format.symbol}</button>
+	>
+		{#if 'symbol' in format}
+			<span aria-hidden="true" class="font-sans text-lg {format.id === 'heading' || format.id === 'bold' ? 'font-black' : 'font-semibold'}" class:italic={format.id === 'italic'} class:line-through={format.id === 'strike'}>{format.symbol}</span>
+		{:else}
+			<MarkdownToolbarIcon name={format.id} />
+		{/if}
+	</button>
 {/snippet}
 
 <div class="overflow-hidden rounded-xl border border-fd-border bg-fd-card">
@@ -368,66 +374,89 @@
 		}}
 	>
 		<div class="border-b border-fd-border bg-fd-muted/40 p-2">
-			<div class="flex flex-wrap gap-1.5" role="group" aria-label="Text formatting">
-				{#each primaryFormats as format (format.id)}
-					{@render formatButton(format)}
-				{/each}
-				{#if mentionPeople}
+			<div class="flex flex-wrap items-start gap-x-2.5 gap-y-1.5" role="group" aria-label="Text formatting">
+				<div class="flex flex-wrap gap-1" role="group" aria-label="Text styles">
+					{#each primaryFormats as format (format.id)}
+						{@render formatButton(format)}
+					{/each}
+				</div>
+				<div class="flex flex-wrap gap-1" role="group" aria-label="Lists">
+					{#each listFormats as format (format.id)}
+						{@render formatButton(format)}
+					{/each}
+				</div>
+				<div class="flex flex-wrap gap-1" role="group" aria-label="Insert into discussion">
+					{#if canAttach}
+						<input
+							bind:this={filePicker}
+							type="file"
+							aria-label="Files to attach"
+							hidden
+							multiple
+							accept={attachmentAccept}
+							onchange={(event) => {
+								const files = [...(event.currentTarget.files ?? [])];
+								event.currentTarget.value = '';
+								void attach(files);
+							}}
+						/>
+						<button
+							type="button"
+							aria-label="Attach files"
+							title="Attach files"
+							disabled={uploading || uploadDisabled}
+							onclick={() => filePicker?.click()}
+							onkeydown={closeMenuOnEscape}
+							class="{toolbarButton} text-sm font-semibold"
+						>
+							<MarkdownToolbarIcon name="attach" />
+							<span aria-hidden="true" class="hidden sm:inline">Attach</span>
+						</button>
+					{/if}
+					{#each pickerFormats as format (format.id)}
+						<button
+							type="button"
+							aria-label={format.label}
+							title={format.label}
+							aria-expanded={formatMenu === format.id}
+							class="{toolbarButton} text-sm font-semibold"
+							onpointerdown={(event) => event.preventDefault()}
+							onclick={(event) => toggleFormatMenu(format.id, event.currentTarget)}
+							onkeydown={closeMenuOnEscape}
+						>
+							<MarkdownToolbarIcon name={format.id} />
+							{#if format.id === 'emoji'}<span aria-hidden="true" class="hidden sm:inline">{format.label}</span>{/if}
+						</button>
+					{/each}
+					{#if mentionPeople}
+						<button
+							bind:this={mentionButton}
+							type="button"
+							aria-label="Mention people"
+							title="Mention people"
+							aria-expanded={formatMenu === 'mention'}
+							class={toolbarButton}
+							onpointerdown={(event) => event.preventDefault()}
+							onclick={(event) => toggleFormatMenu('mention', event.currentTarget)}
+							onkeydown={closeMenuOnEscape}
+						><span aria-hidden="true" class="text-lg font-semibold">@</span></button>
+					{/if}
+				</div>
+				<div class="flex flex-wrap gap-1" role="group" aria-label="Additional formatting">
+					{#each secondaryFormats as format (format.id)}
+						{@render formatButton(format)}
+					{/each}
 					<button
-						bind:this={mentionButton}
 						type="button"
-						aria-label="Mention people"
-						aria-expanded={formatMenu === 'mention'}
-						class="{toolbarButton} text-sm font-semibold"
+						aria-label="More formatting"
+						title="More formatting"
+						aria-expanded={formatMenu === 'formats'}
+						class={toolbarButton}
 						onpointerdown={(event) => event.preventDefault()}
-						onclick={(event) => toggleFormatMenu('mention', event.currentTarget)}
+						onclick={(event) => toggleFormatMenu('formats', event.currentTarget)}
 						onkeydown={closeMenuOnEscape}
-					>@ Mention</button>
-				{/if}
-				{#each pickerFormats as format (format.id)}
-					<button
-						type="button"
-						aria-expanded={formatMenu === format.id}
-						class="{toolbarButton} text-sm font-semibold"
-						onpointerdown={(event) => event.preventDefault()}
-						onclick={(event) => toggleFormatMenu(format.id, event.currentTarget)}
-						onkeydown={closeMenuOnEscape}
-					>{format.label}</button>
-				{/each}
-				{#if canAttach}
-					<input
-						bind:this={filePicker}
-						type="file"
-						aria-label="Files to attach"
-						hidden
-						multiple
-						accept={attachmentAccept}
-						onchange={(event) => {
-							const files = [...(event.currentTarget.files ?? [])];
-							event.currentTarget.value = '';
-							void attach(files);
-						}}
-					/>
-					<button
-						type="button"
-						disabled={uploading || uploadDisabled}
-						onclick={() => filePicker?.click()}
-						onkeydown={closeMenuOnEscape}
-						class="{toolbarButton} text-sm font-semibold"
-					>Attach files</button>
-				{/if}
-				{#each secondaryFormats as format (format.id)}
-					{@render formatButton(format)}
-				{/each}
-				<button
-					type="button"
-					aria-label="More formatting"
-					aria-expanded={formatMenu === 'formats'}
-					class="{toolbarButton} text-sm font-semibold"
-					onpointerdown={(event) => event.preventDefault()}
-					onclick={(event) => toggleFormatMenu('formats', event.currentTarget)}
-					onkeydown={closeMenuOnEscape}
-				>More <span class="text-xs" aria-hidden="true">▾</span></button>
+					><MarkdownToolbarIcon name="more" /></button>
+				</div>
 			</div>
 			{#if canAttach}
 				<p class="mt-1.5 text-xs text-fd-muted-foreground">Files are public on upload. Up to 10 MiB each.</p>
