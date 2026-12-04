@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertTypes, basicFormats, extraFormats, formatMarkdown, mentionSelection, type MarkdownFormat } from '../src/lib/markdown-editor';
+import { activeMention, alertTypes, basicFormats, extraFormats, formatMarkdown, mentionSelection, type MarkdownFormat } from '../src/lib/markdown-editor';
 
 describe('formatMarkdown', () => {
 	it.each([...basicFormats, ...extraFormats])('inserts an editable $label starter', ({ id }) => {
@@ -115,5 +115,39 @@ describe('mentionSelection', () => {
 		expect(mentionSelection('Hi @Alice!', 3, 9)).toEqual({ start: 3, end: 9, query: 'Alice' });
 		expect(mentionSelection('user@sample.test', 11, 11)).toEqual({ start: 11, end: 11, query: '' });
 		expect(mentionSelection('some words', 0, 10)).toEqual({ start: 0, end: 10, query: '' });
+	});
+});
+
+describe('activeMention', () => {
+	it.each([
+		['@|', '', ''],
+		['Hi @al|', 'al', 'al'],
+		['Check 🚀 (@Sa|m-42), please.', 'Sa', 'Sam-42'],
+		['Hello\n@a-|', 'a-', 'a-'],
+		[`@${'a'.repeat(39)}|`, 'a'.repeat(39), 'a'.repeat(39)]
+	])('finds the complete token at the caret in %j', (draft, query, login) => {
+		const caret = draft.indexOf('|');
+		const text = draft.replace('|', '');
+		const start = text.indexOf('@');
+		expect(activeMention(text, caret)).toEqual({ start, end: start + login.length + 1, query });
+	});
+
+	it.each([
+		'@alice |',
+		'@alice\n|',
+		'user@example|.org',
+		'@@ali|',
+		'@|@alice',
+		'\\@ali|',
+		'é@ali|',
+		'e\u0301@ali|',
+		'@al|ice_co',
+		'@org|/team',
+		'@-ali|',
+		`@${'a'.repeat(39)}|b`,
+		'no mention |here'
+	])('does not suggest a mention at the caret in %j', (draft) => {
+		const caret = draft.indexOf('|');
+		expect(activeMention(draft.replace('|', ''), caret)).toBeNull();
 	});
 });

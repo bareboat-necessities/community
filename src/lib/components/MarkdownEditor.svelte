@@ -6,6 +6,7 @@
 	import { auth } from '$lib/github/auth.svelte';
 	import type { Actor } from '$lib/github/types';
 	import {
+		activeMention,
 		alertTypes,
 		emojiGroups,
 		extraFormatGroups,
@@ -52,6 +53,13 @@
 	let mentionQuery = $state('');
 	let mentionButton = $state<HTMLButtonElement>();
 	let mentionPicker = $state<{ focus: () => void }>();
+	const editorId = $props.id();
+	const inlineMentionListId = `${editorId}-mentions`;
+	let inlineMention = $state<ReturnType<typeof activeMention>>(null);
+	let inlineMentionPicker = $state<{ handleKeydown: (event: KeyboardEvent) => boolean }>();
+	let inlineActiveOptionId = $state<string>();
+	let dismissedMentionStart: number | null = null;
+	let insertingFormat = false;
 	let menuTrigger: HTMLButtonElement | undefined;
 	let closeButton = $state<HTMLButtonElement>();
 	let savedSelection: { draft: string; start: number; end: number } | undefined;
@@ -153,22 +161,78 @@
 		savedSelection = undefined;
 	}
 
+	function clearInlineMention() {
+		inlineMention = null;
+		inlineActiveOptionId = undefined;
+	}
+
+	function mentionAtCaret() {
+		const { value, selectionStart, selectionEnd } = textarea;
+		return selectionStart === selectionEnd ? activeMention(value, selectionStart) : null;
+	}
+
+	function refreshInlineMention() {
+		if (!mentionPeople || insertingFormat) return;
+		const next = mentionAtCaret();
+		if (!next) dismissedMentionStart = null;
+		if (!next || next.start === dismissedMentionStart) {
+			clearInlineMention();
+			return;
+		}
+		if (!inlineMention) {
+			formatMenu = null;
+			onMentionOpen?.();
+		}
+		inlineMention = next;
+	}
+
+	function onEditorInput(event: Event) {
+		clearSavedSelection();
+		const input = event as InputEvent;
+		if (input.isComposing) return;
+		if (input.data === '@') dismissedMentionStart = null;
+		refreshInlineMention();
+	}
+
+	function dismissInlineMention() {
+		dismissedMentionStart = inlineMention?.start ?? null;
+		clearInlineMention();
+		textarea.focus();
+	}
+
+	function applyInlineMention(login: string) {
+		const current = mentionAtCaret();
+		if (!current || current.start !== inlineMention?.start) {
+			clearInlineMention();
+			return;
+		}
+		savedSelection = { draft: textarea.value, start: current.start, end: current.end };
+		applyFormat('mention', { mention: login });
+	}
+
 	function applyFormat(format: MarkdownFormat, options?: MarkdownFormatOptions) {
 		const { draft, start, end } = editorSelection();
 		const edit = formatMarkdown(draft, start, end, format, options);
 		clearSavedSelection();
+		clearInlineMention();
 		formatMenu = null;
-		textarea.focus();
-		textarea.setSelectionRange(edit.replaceStart, edit.replaceEnd);
-		// Use the native edit when available so toolbar actions participate in Undo.
-		if (document.activeElement !== textarea || !document.execCommand?.('insertText', false, edit.replacement)) {
-			textarea.setRangeText(edit.replacement, edit.replaceStart, edit.replaceEnd);
+		insertingFormat = true;
+		try {
+			textarea.focus();
+			textarea.setSelectionRange(edit.replaceStart, edit.replaceEnd);
+			// Use the native edit when available so selections participate in Undo.
+			if (document.activeElement !== textarea || !document.execCommand?.('insertText', false, edit.replacement)) {
+				textarea.setRangeText(edit.replacement, edit.replaceStart, edit.replaceEnd);
+			}
+			value = textarea.value;
+			textarea.setSelectionRange(edit.start, edit.end);
+		} finally {
+			insertingFormat = false;
 		}
-		value = textarea.value;
-		textarea.setSelectionRange(edit.start, edit.end);
 	}
 
 	async function toggleFormatMenu(next: FormatMenu, trigger: HTMLButtonElement) {
+		clearInlineMention();
 		if (formatMenu === next) {
 			closeFormatMenu();
 			return;
@@ -205,6 +269,7 @@
 	}
 
 	function onEditorKeydown(event: KeyboardEvent) {
+		if (inlineMention && inlineMentionPicker?.handleKeydown(event)) return;
 		if (event.key === 'Escape' && formatMenu) {
 			closeMenuOnEscape(event);
 			return;
@@ -230,6 +295,7 @@
 	}
 
 	async function showPreview() {
+		clearInlineMention();
 		formatMenu = null;
 		tab = 'preview';
 		const draft = value;
@@ -293,7 +359,14 @@
 		>Markdown guide</a>
 	</div>
 
-	<div hidden={tab !== 'write'}>
+	<div
+		hidden={tab !== 'write'}
+		onfocusout={(event) => {
+			if (inlineMention && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
+				clearInlineMention();
+			}
+		}}
+	>
 		<div class="border-b border-fd-border bg-fd-muted/40 p-2">
 			<div class="flex flex-wrap gap-1.5" role="group" aria-label="Text formatting">
 				{#each primaryFormats as format (format.id)}
@@ -460,11 +533,18 @@
 			bind:this={textarea}
 			bind:value
 			aria-label={label}
+			aria-autocomplete={mentionPeople ? 'list' : undefined}
+			aria-controls={inlineMention ? inlineMentionListId : undefined}
+			aria-activedescendant={inlineActiveOptionId}
 			{placeholder}
 			{rows}
 			onkeydown={onEditorKeydown}
 			onpointerdown={clearSavedSelection}
-			oninput={clearSavedSelection}
+			oninput={onEditorInput}
+			oncompositionend={refreshInlineMention}
+			onselectionchange={() => {
+				if (inlineMention && document.activeElement === textarea) refreshInlineMention();
+			}}
 			onpaste={(event) => attachDroppedOrPasted(event, event.clipboardData)}
 			ondragover={(event) => {
 				if (canAttach && event.dataTransfer?.types.includes('Files')) event.preventDefault();
@@ -472,6 +552,19 @@
 			ondrop={(event) => attachDroppedOrPasted(event, event.dataTransfer)}
 			class="block w-full resize-y bg-transparent p-3 font-mono text-base outline-none placeholder:text-fd-muted-foreground focus-visible:ring-2 focus-visible:ring-fd-ring focus-visible:ring-inset sm:text-sm"
 		></textarea>
+		{#if inlineMention && mentionPeople}
+			<MentionPicker
+				bind:this={inlineMentionPicker}
+				bind:activeOptionId={inlineActiveOptionId}
+				people={mentionPeople}
+				inlineQuery={inlineMention.query}
+				listId={inlineMentionListId}
+				loadingParticipants={loadingMentionPeople}
+				retryParticipants={retryMentionPeople}
+				onselect={applyInlineMention}
+				onclose={dismissInlineMention}
+			/>
+		{/if}
 	</div>
 	{#if tab === 'preview'}
 		<div class="markdown min-h-24 p-3" aria-busy={previewLoading}>

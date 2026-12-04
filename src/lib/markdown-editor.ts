@@ -275,15 +275,25 @@ export function formatMarkdown(text: string, start: number, end: number, format:
 	};
 }
 
+/** Find a partially typed mention, searching before the caret and replacing the whole username. */
+export function activeMention(text: string, caret: number): { start: number; end: number; query: string } | null {
+	const prefix = /(?:^|[^\p{L}\p{M}\p{N}_.@\\-])@([a-zA-Z\d-]{0,39})$/u.exec(text.slice(0, caret));
+	if (!prefix) return null;
+
+	const query = prefix[1];
+	const suffix = /^[a-z\d-]*/i.exec(text.slice(caret))![0];
+	const login = query + suffix;
+	const end = caret + suffix.length;
+	if (login.length > 39 || login.startsWith('-') || /^[\p{L}\p{M}\p{N}_@/]/u.test(text.slice(end))) return null;
+
+	return { start: caret - query.length - 1, end, query };
+}
+
 /** Use the current selection or extend a caret inside a partially typed mention. */
 export function mentionSelection(text: string, start: number, end: number) {
-	if (start === end) {
-		const prefix = /(?:^|[^\p{L}\p{N}_.@-])(@[a-z\d-]{0,39})$/iu.exec(text.slice(0, start))?.[1];
-		if (prefix) {
-			start -= prefix.length;
-			end += text.slice(end).match(/^[a-z\d-]*/i)![0].length;
-		}
-	}
+	const mention = start === end ? activeMention(text, start) : null;
+	start = mention?.start ?? start;
+	end = mention?.end ?? end;
 	const query = text.slice(start, end).trim().replace(/^@/, '');
 	return { start, end, query: /^[a-z\d-]{0,39}$/i.test(query) ? query : '' };
 }
