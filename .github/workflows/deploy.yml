@@ -3,7 +3,7 @@ name: Deploy community site
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 
 permissions:
@@ -11,8 +11,11 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      FORUM_CONFIG: ${{ vars.FORUM_CONFIG }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -27,9 +30,11 @@ jobs:
         run: npm run test:coverage
       - name: Build Pages site
         env:
-          BASE_PATH: /community
+          BASE_PATH: ${{ vars.PAGES_BASE_PATH }}
+          VITE_DISCUSSIONS_REPOSITORY: ${{ vars.DISCUSSIONS_REPOSITORY }}
           VITE_GITHUB_APP_CLIENT_ID: ${{ vars.DISCUSSIONS_APP_CLIENT_ID }}
           VITE_GITHUB_OAUTH_PROXY_URL: ${{ vars.DISCUSSIONS_OAUTH_PROXY_URL }}
+          VITE_DISCUSSIONS_ATTACHMENT_URL: ${{ vars.DISCUSSIONS_ATTACHMENT_URL }}
         run: npm run build
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
@@ -37,7 +42,7 @@ jobs:
           path: build
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     needs: build
     permissions:
       pages: write
