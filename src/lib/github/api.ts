@@ -5,6 +5,7 @@ import { collectDiscussionActivity, type DiscussionActivity, type ReplyActivity,
 import type {
 	Category,
 	Discussion,
+	DiscussionEdit,
 	DiscussionListItem,
 	DiscussionPage,
 	PageInfo,
@@ -73,7 +74,7 @@ const REACTIONS = `reactionGroups { content viewerHasReacted reactors { totalCou
 // the (potentially very large) field entirely when neither feature wants it.
 const LIST_NEEDS_BODY = forumConfig.content.listExcerpts || forumConfig.content.articles.enabled;
 const LIST_ITEM = `
-	id number title ${LIST_NEEDS_BODY ? 'body' : ''} createdAt updatedAt upvoteCount
+	id number title ${LIST_NEEDS_BODY ? 'body' : ''} createdAt updatedAt lastEditedAt upvoteCount
 	${ACTOR}
 	category { id name slug emojiHTML }
 	comments { totalCount }
@@ -557,27 +558,29 @@ export async function listUserDiscussions(
 export async function updateDiscussion(
 	discussionId: string,
 	changes: { title?: string; body?: string; categoryId?: string }
-): Promise<Pick<Discussion, 'title' | 'body' | 'bodyHTML' | 'category' | 'updatedAt'>> {
+): Promise<DiscussionEdit> {
 	const data = await gql<{
-		updateDiscussion: { discussion: Pick<Discussion, 'title' | 'body' | 'bodyHTML' | 'category' | 'updatedAt'> };
+		updateDiscussion: { discussion: DiscussionEdit | null } | null;
 	}>(
 		`mutation ($input: UpdateDiscussionInput!) {
 			updateDiscussion(input: $input) {
-				discussion { title body bodyHTML updatedAt category { ${CATEGORY_FIELDS} } }
+				discussion { title body bodyHTML updatedAt lastEditedAt category { ${CATEGORY_FIELDS} } }
 			}
 		}`,
 		{ input: { discussionId, ...changes } }
 	);
-	invalidateCache('discussion');
-	return data.updateDiscussion.discussion;
+	const edited = data?.updateDiscussion?.discussion;
+	if (!edited) throw new GitHubError('GitHub did not confirm the discussion edit.');
+	invalidateDiscussionViews();
+	return edited;
 }
 
-function invalidateDiscussionDeletion() {
+function invalidateDiscussionViews() {
 	overviewPromise = null;
 	try {
 		for (const prefix of ['discussion', 'overview', 'profile']) invalidateCache(prefix);
 	} catch {
-		// Browser storage can be unavailable after GitHub has confirmed deletion.
+		// Browser storage can be unavailable after GitHub has confirmed a change.
 	}
 }
 
@@ -590,7 +593,7 @@ export async function deleteDiscussion(id: string): Promise<void> {
 		{ input: { id } }
 	);
 	if (!data?.deleteDiscussion) throw new GitHubError('GitHub did not confirm the discussion deletion.');
-	invalidateDiscussionDeletion();
+	invalidateDiscussionViews();
 }
 
 /** Delete a comment or reply. GitHub preserves replies when wiping a parent comment. */
@@ -602,7 +605,7 @@ export async function deleteDiscussionComment(id: string): Promise<void> {
 		{ input: { id } }
 	);
 	if (!data?.deleteDiscussionComment) throw new GitHubError('GitHub did not confirm the comment deletion.');
-	invalidateDiscussionDeletion();
+	invalidateDiscussionViews();
 }
 
 export async function createDiscussion(opts: {

@@ -14,6 +14,7 @@
 	import UserBadges from '$lib/components/UserBadges.svelte';
 	import { forumConfig, githubForumUrl } from '$lib/config';
 	import { applyDiscussionDeletions, isDeletedDiscussion, rememberDeletedComment, rememberDeletedDiscussion } from '$lib/discussion-deletions';
+	import { applyDiscussionEdit, rememberDiscussionEdit } from '$lib/discussion-edits';
 	import {
 		addComment,
 		deleteDiscussion,
@@ -29,7 +30,7 @@
 	import { fetchArchivedDiscussion } from '$lib/archive/client';
 	import { participation } from '$lib/participation.svelte';
 	import { readState } from '$lib/read-state.svelte';
-	import { archiveMode, loadOverview, removeDeletedDiscussionsFromOverview, ui } from '$lib/ui.svelte';
+	import { archiveMode, loadOverview, refreshEditedDiscussionInOverview, removeDeletedDiscussionsFromOverview, ui } from '$lib/ui.svelte';
 	import { formatDate, timeAgo } from '$lib/utils';
 
 	let discussion = $state<Discussion | null>(null);
@@ -51,6 +52,7 @@
 		return /^[1-9]\d*$/.test(param) && Number.isSafeInteger(value) ? value : null;
 	});
 	const article = $derived(discussion ? isArticle(discussion.body) : false);
+	const canEdit = $derived(auth.signedIn && !navigating.to && discussion?.number === number && discussion?.viewerCanUpdate === true);
 	const canModerate = $derived(auth.signedIn && verifiedForModeration && !loading && !navigating.to && number !== null && discussion?.number === number);
 	const githubThreadUrl = $derived(number === null ? githubForumUrl : `${githubForumUrl}/${number}`);
 
@@ -68,7 +70,7 @@
 	let editError = $state<string | null>(null);
 
 	function startEdit() {
-		if (!discussion) return;
+		if (!canEdit || !discussion) return;
 		editTitle = discussion.title;
 		editCategoryId = discussion.category.id;
 		editBody = stripMarker(discussion.body);
@@ -78,7 +80,11 @@
 
 	async function saveEdit(e: SubmitEvent) {
 		e.preventDefault();
-		if (!discussion || editBusy || editUploading || !editTitle.trim() || !editBody.trim()) return;
+		const target = discussion;
+		if (!canEdit || !target || editBusy || editUploading || !editTitle.trim() || !editBody.trim()) return;
+		const token = auth.token;
+		const revision = viewRevision;
+		const currentView = () => viewRevision === revision && auth.token === token;
 		editBusy = true;
 		editError = null;
 		try {
@@ -86,19 +92,24 @@
 			const body = article
 				? `${forumConfig.content.articles.marker}\n\n${editBody}`
 				: editBody;
-			const updated = await updateDiscussion(discussion.id, {
+			const updated = await updateDiscussion(target.id, {
 				title: editTitle.trim(),
 				body,
 				categoryId: editCategoryId
 			});
-			Object.assign(discussion, updated);
-			readState.markRead(discussion);
-			persist();
-			editing = false;
+			if (auth.token !== token) return;
+			rememberDiscussionEdit(target, updated);
+			refreshEditedDiscussionInOverview(target.number);
+			if (number === target.number && discussion?.id === target.id) {
+				discussion = applyDiscussionEdit(discussion);
+				readState.markRead(discussion);
+				persist();
+			}
+			if (currentView()) editing = false;
 		} catch (err) {
-			editError = err instanceof Error ? err.message : 'Failed to save changes.';
+			if (currentView()) editError = err instanceof Error ? err.message : 'Failed to save changes.';
 		} finally {
-			editBusy = false;
+			if (currentView()) editBusy = false;
 		}
 	}
 
@@ -136,7 +147,7 @@
 		const mutation = threadMutation;
 		void getDiscussion(thread.number).then((fresh) => {
 			if (!stillViewing() || threadMutation !== mutation) return;
-			discussion = applyDiscussionDeletions(fresh);
+			discussion = applyDiscussionDeletions(applyDiscussionEdit(fresh));
 			readState.markRead(discussion);
 			persist();
 		}).catch(() => { /* The confirmed local deletion remains visible if refresh fails. */ });
@@ -160,6 +171,7 @@
 		error = null;
 		discussion = null;
 		editing = false;
+		editBusy = false;
 		commentBody = '';
 		postError = null;
 		posting = false;
@@ -171,7 +183,7 @@
 				loading = false;
 				return;
 			}
-			const visible = applyDiscussionDeletions(fresh);
+			const visible = applyDiscussionDeletions(applyDiscussionEdit(fresh));
 			discussion = visible;
 			verifiedForModeration = verified;
 			loading = false;
@@ -195,7 +207,7 @@
 				}
 				display(archived, false);
 			} else {
-				await swr(`discussion:${requestedNumber}`, () => getDiscussion(requestedNumber), (fresh, { fromCache }) => display(fresh, !fromCache));
+				await swr(`discussion:${requestedNumber}`, async () => applyDiscussionEdit(await getDiscussion(requestedNumber)), (fresh, { fromCache }) => display(fresh, !fromCache));
 			}
 			await tick();
 			if (isCurrent()) {
@@ -380,7 +392,7 @@
 			<DiscussionPinLink {discussion} pinned={ui.pinned.some((pin) => pin.number === discussion?.number)} showStatus />
 
 			<span class="ml-auto inline-flex items-center gap-1 text-xs">
-				{#if discussion.viewerCanUpdate && !editing}
+				{#if canEdit && !editing}
 					<button
 						type="button"
 						onclick={startEdit}
@@ -441,6 +453,7 @@
 					<button
 						type="button"
 						onclick={() => (editing = false)}
+						disabled={editBusy}
 						class="rounded-lg px-4 py-2 text-sm text-fd-muted-foreground hover:bg-fd-accent"
 					>
 						Cancel

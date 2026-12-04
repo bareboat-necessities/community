@@ -2,6 +2,7 @@ import { fetchArchiveIndex, fetchArchiveMeta } from './archive/client';
 import { swr } from './cache';
 import { forumConfig } from './config';
 import { isDeletedDiscussion } from './discussion-deletions';
+import { applyDiscussionEdit } from './discussion-edits';
 import { getOverview } from './github/api';
 import { auth } from './github/auth.svelte';
 import type {
@@ -68,6 +69,13 @@ export function removeDeletedDiscussionsFromOverview(): void {
 	ui.pinned = ui.pinned.filter(keepDiscussion);
 }
 
+/** Refresh the visible copies of a discussion as soon as GitHub accepts an edit. */
+export function refreshEditedDiscussionInOverview(number: number): void {
+	const apply = (post: DiscussionListItem) => post.number === number ? applyDiscussionEdit(post) : post;
+	if (ui.home) ui.home = { ...ui.home, nodes: ui.home.nodes.map(apply) };
+	ui.pinned = ui.pinned.map(apply);
+}
+
 /**
  * Boot the forum in one GraphQL round-trip: categories, viewer permission and
  * the home feed. Safe to call repeatedly — the layout and the home page both
@@ -125,11 +133,11 @@ export async function loadOverview() {
 					...recent,
 					...archive.discussions.filter((post) => !included.has(post.id) && visibleSlug(post.category.slug) && keepDiscussion(post))
 				];
-				ui.home = { ...live, totalCount: Math.max(live.totalCount, nodes.length), nodes };
+				ui.home = { ...live, totalCount: Math.max(live.totalCount, nodes.length), nodes: nodes.map(applyDiscussionEdit) };
 			} else {
-				ui.home = live;
+				ui.home = { ...live, nodes: live.nodes.map(applyDiscussionEdit) };
 			}
-			ui.pinned = data.pinned.filter(keepDiscussion);
+			ui.pinned = data.pinned.filter(keepDiscussion).map(applyDiscussionEdit);
 			ui.categoriesLoaded = true;
 			ui.bootedFromArchive = false;
 		});

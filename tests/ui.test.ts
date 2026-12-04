@@ -111,6 +111,24 @@ describe('loadOverview', () => {
 		expect(mod.ui.pinned).toEqual([kept]);
 	});
 
+	it('updates both overview copies of a discussion and preserves the edit on an older reload', async () => {
+		mod.refreshEditedDiscussionInOverview(1);
+		const category = { id: '1', slug: 'general', name: 'General', description: null, emojiHTML: '', isAnswerable: false };
+		const post = { id: 'p1', number: 1, title: 'Old title', updatedAt: '2026-12-03T19:30:00Z', category };
+		const other = { id: 'p2', number: 2, title: 'Other discussion', category };
+		const overview = { categories: cats, viewerPermission: 'ADMIN', discussions: { ...feed, nodes: [post, other] }, pinned: [post] };
+		getOverview.mockResolvedValue(overview);
+		await mod.loadOverview();
+		const { rememberDiscussionEdit } = await import('$lib/discussion-edits');
+		rememberDiscussionEdit(post, { title: 'Updated title', body: 'Body', bodyHTML: '<p>Body</p>', updatedAt: '2026-12-03T20:00:00Z', lastEditedAt: null, category });
+		mod.refreshEditedDiscussionInOverview(1);
+		expect(mod.ui.home?.nodes.map((node) => node.title)).toEqual(['Updated title', 'Other discussion']);
+		expect(mod.ui.pinned[0].title).toBe('Updated title');
+		await mod.loadOverview();
+		expect(mod.ui.home?.nodes[0].title).toBe('Updated title');
+		expect(mod.ui.pinned[0].title).toBe('Updated title');
+	});
+
 	it('ignores an obsolete live overview after the account changes', async () => {
 		const overview = { categories: cats, viewerPermission: 'ADMIN', discussions: feed, pinned: [] };
 		getOverview.mockImplementation(async () => {

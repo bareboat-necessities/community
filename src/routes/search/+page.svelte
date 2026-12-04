@@ -8,6 +8,7 @@
 	import SignInPrompt from '$lib/components/SignInPrompt.svelte';
 	import { forumConfig, githubForumUrl } from '$lib/config';
 	import { isDeletedDiscussion } from '$lib/discussion-deletions';
+	import { applyDiscussionEdit } from '$lib/discussion-edits';
 	import { searchDiscussions } from '$lib/github/api';
 	import { auth } from '$lib/github/auth.svelte';
 	import { archiveMode, ui } from '$lib/ui.svelte';
@@ -43,8 +44,16 @@
 		}
 		if (live.status === 'rejected') return archive.value;
 
-		const known = new Set(archive.value.nodes.map((post) => post.id));
-		const nodes = [...archive.value.nodes, ...live.value.nodes.filter((post) => !known.has(post.id))];
+		const liveByNumber = new Map(live.value.nodes.map((post) => [post.number, post]));
+		const nodes = archive.value.nodes.map((post) => {
+			const current = liveByNumber.get(post.number);
+			if (!current) return post;
+			liveByNumber.delete(post.number);
+			const archivedAt = Date.parse(post.updatedAt ?? post.createdAt);
+			const liveAt = Date.parse(current.updatedAt ?? current.createdAt);
+			return liveAt < archivedAt ? post : { ...post, ...current };
+		});
+		nodes.push(...liveByNumber.values());
 		return { ...archive.value, nodes, discussionCount: nodes.length };
 	}
 
@@ -62,7 +71,7 @@
 		pending.then(
 			(data) => {
 				if (!active) return;
-				const nodes = data.nodes.filter((post) => !isDeletedDiscussion(post.number));
+				const nodes = data.nodes.filter((post) => !isDeletedDiscussion(post.number)).map(applyDiscussionEdit);
 				result = {
 					...data,
 					nodes,

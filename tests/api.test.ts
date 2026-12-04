@@ -474,16 +474,19 @@ describe('addComment', () => {
 });
 
 describe('updateDiscussion', () => {
-	it('sends the changed fields and returns the updated discussion', async () => {
-		const updated = { title: 'New', body: 'B2', bodyHTML: '<p>B2</p>', category: cat('a') };
-		fetchMock.mockResolvedValue(gqlOk({ updateDiscussion: { discussion: updated } }));
+	it('returns the confirmed edit and refreshes cached discussion views', async () => {
+		const updated = { title: 'New', body: 'B2', bodyHTML: '<p>B2</p>', category: cat('a'), lastEditedAt: '2026-12-03T20:00:00Z' };
+		fetchMock.mockResolvedValueOnce(gqlOk(categoriesData([cat('before')])));
+		fetchMock.mockResolvedValueOnce(gqlOk({ updateDiscussion: { discussion: updated } }));
+		fetchMock.mockResolvedValueOnce(gqlOk(categoriesData([cat('after')])));
+		expect((await api.getOverview()).categories).toEqual([cat('before')]);
 		const result = await api.updateDiscussion('DID', {
 			title: 'New',
 			body: 'B2',
 			categoryId: 'CID'
 		});
 		expect(result).toEqual(updated);
-		const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+		const body = JSON.parse(fetchMock.mock.calls[1][1].body);
 		expect(body.query).toContain('updateDiscussion');
 		expect(body.variables.input).toEqual({
 			discussionId: 'DID',
@@ -491,8 +494,24 @@ describe('updateDiscussion', () => {
 			body: 'B2',
 			categoryId: 'CID'
 		});
-		expect(invalidateCache).toHaveBeenCalledWith('discussion');
+		expect(invalidateCache.mock.calls).toEqual([['discussion'], ['overview'], ['profile']]);
+		expect((await api.getOverview()).categories).toEqual([cat('after')]);
 	});
+
+	it('returns the edit when browser storage is blocked after GitHub confirms it', async () => {
+		const updated = { title: 'Confirmed' };
+		fetchMock.mockResolvedValueOnce(gqlOk({ updateDiscussion: { discussion: updated } }));
+		invalidateCache.mockImplementationOnce(() => { throw new Error('Storage unavailable'); });
+		await expect(api.updateDiscussion('DID', { title: 'Confirmed' })).resolves.toEqual(updated);
+	});
+
+	it.each([undefined, { updateDiscussion: null }, { updateDiscussion: { discussion: null } }])(
+		'requires GitHub to confirm an edit for response %j', async (response) => {
+			fetchMock.mockResolvedValueOnce(gqlOk(response));
+			await expect(api.updateDiscussion('DID', { title: 'Unconfirmed' })).rejects.toThrow(/did not confirm the discussion edit/i);
+			expect(invalidateCache).not.toHaveBeenCalled();
+		}
+	);
 });
 
 describe('discussion deletion', () => {

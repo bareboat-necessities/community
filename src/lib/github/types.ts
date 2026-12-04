@@ -31,6 +31,7 @@ export type ReactionContent =
 
 export interface DiscussionListItem {
 	updatedAt?: string;
+	lastEditedAt?: string | null;
 	answered?: boolean;
 	id: string;
 	number: number;
@@ -96,6 +97,8 @@ export interface Discussion {
 	reactionGroups: ReactionGroup[];
 	comments: { totalCount: number; pageInfo: PageInfo; nodes: Comment[] };
 }
+
+export type DiscussionEdit = Pick<Discussion, 'title' | 'body' | 'bodyHTML' | 'category' | 'updatedAt' | 'lastEditedAt'>;
 
 export type RepositoryPermission = 'ADMIN' | 'MAINTAIN' | 'WRITE' | 'TRIAGE' | 'READ';
 
