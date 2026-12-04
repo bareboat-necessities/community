@@ -3,6 +3,7 @@
 	import { forumConfig, githubForumUrl, siteLogoUrl } from '$lib/config';
 	import { auth } from '$lib/github/auth.svelte';
 	import { ui } from '$lib/ui.svelte';
+	import ReplyEnvelope from './ReplyEnvelope.svelte';
 	import ThemeToggle from './ThemeToggle.svelte';
 </script>
 
@@ -42,6 +43,9 @@
 			{/if}
 			<ThemeToggle />
 			{#if auth.viewer}
+				<a href={`${resolve('/')}?filter=needs-reply`} aria-label="Discussions that need your reply" title="Needs reply" class="inline-flex size-9 items-center justify-center rounded-lg border border-fd-border hover:bg-fd-accent">
+					<ReplyEnvelope />
+				</a>
 				<button type="button" onclick={() => auth.signOut()} title={`Signed in as @${auth.viewer.login}`} class="whitespace-nowrap rounded-lg border border-fd-border px-2 py-2 text-sm font-medium hover:bg-fd-accent sm:px-3">Sign out</button>
 			{:else if auth.canSignIn}
 				<button type="button" aria-label="Sign in with GitHub" onclick={() => (ui.signInOpen = true)} class="whitespace-nowrap rounded-lg bg-fd-primary px-2 py-2 text-sm font-medium text-fd-primary-foreground hover:opacity-90 sm:px-3">Sign in</button>

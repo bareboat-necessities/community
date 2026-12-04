@@ -1,7 +1,7 @@
 import { invalidateCache } from '$lib/cache';
 import { forumConfig } from '$lib/config';
 import { auth } from './auth.svelte';
-import { mentionsUser } from './mentions';
+import { collectDiscussionActivity, type DiscussionActivity, type ReplyActivity, type ReplyActivityDiscussion } from './reply-activity';
 import type {
 	Category,
 	Discussion,
@@ -192,11 +192,6 @@ async function getRepoId(): Promise<string> {
 	return repoId!;
 }
 
-type ActivityPost = { number: number; author: { login: string } | null; bodyHTML: string };
-type ActivityComment = Omit<ActivityPost, 'number'> & {
-	isMinimized: boolean;
-	discussion: { number: number; repository: { nameWithOwner: string } };
-};
 type ActivityPage<Node> = { pageInfo: PageInfo; nodes: Array<Node | null> };
 
 function nextActivityCursor(pageInfo: PageInfo, cursors: Set<string>): string | undefined {
@@ -208,77 +203,120 @@ function nextActivityCursor(pageInfo: PageInfo, cursors: Set<string>): string | 
 	return pageInfo.endCursor;
 }
 
-/** Discussions where the signed-in user commented, replied, or was mentioned. */
-export async function getDiscussionActivity(login: string): Promise<{ participated: number[]; mentioned: number[] }> {
+type ReplyActivityMessage = ReplyActivityDiscussion['comments']['nodes'][number]['replies']['nodes'][number];
+type ReplyActivityComment = ReplyActivityMessage & { id: string; replies: ActivityPage<ReplyActivityMessage> };
+type ReplyActivityThread = ReplyActivityMessage & {
+	id: string;
+	number: number;
+	comments: ActivityPage<ReplyActivityComment>;
+};
+const REPLY_ACTIVITY_MESSAGE = 'author { login } bodyHTML createdAt lastEditedAt';
+const REPLY_ACTIVITY_PAGE = 'pageInfo { endCursor hasNextPage }';
+const REPLY_ACTIVITY_REPLIES = `${REPLY_ACTIVITY_PAGE} nodes { ${REPLY_ACTIVITY_MESSAGE} isMinimized }`;
+const REPLY_ACTIVITY_COMMENTS = `${REPLY_ACTIVITY_PAGE}
+	nodes {
+		id ${REPLY_ACTIVITY_MESSAGE} isMinimized
+		replies(first: 25) { ${REPLY_ACTIVITY_REPLIES} }
+	}`;
+
+async function activityNodes<Node>(
+	page: ActivityPage<Node>,
+	fetchPage: (after: string) => Promise<ActivityPage<Node> | null>
+): Promise<Node[]> {
+	const nodes: Node[] = page.nodes.filter((node) => node !== null);
+	const cursors = new Set<string>();
+	let after = nextActivityCursor(page.pageInfo, cursors);
+	while (after) {
+		const extra = await fetchPage(after);
+		if (!extra) break;
+		for (const node of extra.nodes) {
+			if (node !== null) nodes.push(node);
+		}
+		after = nextActivityCursor(extra.pageInfo, cursors);
+	}
+	return nodes;
+}
+
+async function collectThreadActivity(thread: ReplyActivityThread, login: string): Promise<DiscussionActivity> {
+	const comments = await activityNodes(thread.comments, async (after) => {
+		const data = await gql<{ node: { comments: ActivityPage<ReplyActivityComment> } | null }>(
+			`query ($id: ID!, $after: String!) {
+				node(id: $id) { ... on Discussion {
+					comments(first: 25, after: $after) { ${REPLY_ACTIVITY_COMMENTS} }
+				} }
+			}`,
+			{ id: thread.id, after },
+			{ tolerateNotFound: true }
+		);
+		return data.node?.comments ?? null;
+	});
+	const complete = [];
+	for (const comment of comments) {
+		const replies = await activityNodes(comment.replies, async (after) => {
+			const data = await gql<{ node: { replies: ActivityPage<ReplyActivityMessage> } | null }>(
+				`query ($id: ID!, $after: String!) {
+					node(id: $id) { ... on DiscussionComment {
+						replies(first: 25, after: $after) { ${REPLY_ACTIVITY_REPLIES} }
+					} }
+				}`,
+				{ id: comment.id, after },
+				{ tolerateNotFound: true }
+			);
+			return data.node?.replies ?? null;
+		});
+		complete.push({ ...comment, replies: { nodes: replies } });
+	}
+	return collectDiscussionActivity({ ...thread, comments: { nodes: complete } }, login);
+}
+
+/** Read activity from repository discussions, including their replies, independent of GitHub's search index. */
+export async function getDiscussionActivity(login: string): Promise<{
+	participated: number[];
+	mentioned: number[];
+	replies: Map<number, ReplyActivity>;
+}> {
 	const user = login.toLowerCase();
 	const repo = forumRepoName().toLowerCase();
-	const repositoryId = await getRepoId();
-	const participated = new Set<number>();
-	const mentioned = new Set<number>();
-	const commentCursors = new Set<string>();
-	const postCursors = new Set<string>();
-	let commentAfter: string | null | undefined = null;
-	let postAfter: string | null | undefined = null;
+	const participated = [];
+	const mentioned = [];
+	const replies = new Map<number, ReplyActivity>();
+	const cursors = new Set<string>();
+	let after: string | null | undefined = null;
 
 	do {
 		const data: {
-			viewer: { login: string; repositoryDiscussionComments?: ActivityPage<ActivityComment> };
-			repository?: { nameWithOwner: string; discussions: ActivityPage<ActivityPost> } | null;
+			viewer: { login: string };
+			repository: { nameWithOwner: string; discussions: ActivityPage<ReplyActivityThread> } | null;
 		} = await gql(
-			`query ($repositoryId: ID!, $owner: String!, $repo: String!,
-				$commentAfter: String, $postAfter: String, $withComments: Boolean!, $withPosts: Boolean!) {
-				viewer {
-					login
-					repositoryDiscussionComments(first: 100, after: $commentAfter, repositoryId: $repositoryId) @include(if: $withComments) {
-						pageInfo { endCursor hasNextPage }
+			`query ($owner: String!, $repo: String!, $after: String) {
+				viewer { login }
+				repository(owner: $owner, name: $repo) {
+					nameWithOwner
+					discussions(first: 20, after: $after, orderBy: { field: CREATED_AT, direction: ASC }) {
+						${REPLY_ACTIVITY_PAGE}
 						nodes {
-							author { login } bodyHTML isMinimized
-							discussion { number repository { nameWithOwner } }
+							id number ${REPLY_ACTIVITY_MESSAGE}
+							comments(first: 25) { ${REPLY_ACTIVITY_COMMENTS} }
 						}
 					}
 				}
-				repository(owner: $owner, name: $repo) @include(if: $withPosts) {
-					nameWithOwner
-					discussions(first: 100, after: $postAfter, orderBy: { field: CREATED_AT, direction: ASC }) {
-						pageInfo { endCursor hasNextPage }
-						nodes { number author { login } bodyHTML }
-					}
-				}
 			}`,
-			{
-				repositoryId,
-				owner: forumConfig.repo.owner,
-				repo: forumConfig.repo.name,
-				commentAfter,
-				postAfter,
-				withComments: commentAfter !== undefined,
-				withPosts: postAfter !== undefined
-			}
+			{ owner: forumConfig.repo.owner, repo: forumConfig.repo.name, after }
 		);
 		if (data.viewer.login.toLowerCase() !== user) throw new GitHubError('Your GitHub sign-in changed. Please retry.');
+		if (data.repository?.nameWithOwner.toLowerCase() !== repo) throw new GitHubError('GitHub returned a different discussion repository.');
 
-		// GitHub can return other authors and repositories even with the repository filter.
-		const comments = data.viewer.repositoryDiscussionComments;
-		for (const node of comments?.nodes ?? []) {
-			if (!node || node.discussion.repository.nameWithOwner.toLowerCase() !== repo) continue;
-			if (node.author?.login.toLowerCase() === user) participated.add(node.discussion.number);
-			else if (!node.isMinimized && mentionsUser(node.bodyHTML, user)) mentioned.add(node.discussion.number);
+		for (const thread of data.repository.discussions.nodes) {
+			if (!thread) continue;
+			const { participated: joined, mentioned: addressed, incoming, replied } = await collectThreadActivity(thread, user);
+			if (joined) participated.push(thread.number);
+			if (addressed) mentioned.push(thread.number);
+			if (Number.isFinite(incoming)) replies.set(thread.number, { incoming, replied });
 		}
-		commentAfter = comments && nextActivityCursor(comments.pageInfo, commentCursors);
+		after = nextActivityCursor(data.repository.discussions.pageInfo, cursors);
+	} while (after !== undefined);
 
-		const repository = data.repository;
-		if (repository) {
-			if (repository.nameWithOwner.toLowerCase() !== repo) throw new GitHubError('GitHub returned a different discussion repository.');
-			for (const post of repository.discussions.nodes) {
-				if (post && post.author?.login.toLowerCase() !== user && mentionsUser(post.bodyHTML, user)) {
-					mentioned.add(post.number);
-				}
-			}
-		}
-		postAfter = repository ? nextActivityCursor(repository.discussions.pageInfo, postCursors) : undefined;
-	} while (commentAfter !== undefined || postAfter !== undefined);
-
-	return { participated: [...participated], mentioned: [...mentioned] };
+	return { participated: [...new Set(participated)], mentioned: [...new Set(mentioned)], replies };
 }
 
 /* ----------- */
@@ -326,13 +364,13 @@ export async function getDiscussion(number: number): Promise<Discussion> {
 						totalCount
 						pageInfo { endCursor hasNextPage }
 						nodes {
-							id bodyHTML createdAt isAnswer isMinimized viewerCanDelete
+							id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete
 							${ACTOR}
 							${REACTIONS}
 							replies(first: 100) {
 								totalCount
 								nodes {
-									id bodyHTML createdAt isAnswer isMinimized viewerCanDelete
+									id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete
 									${ACTOR}
 									${REACTIONS}
 								}

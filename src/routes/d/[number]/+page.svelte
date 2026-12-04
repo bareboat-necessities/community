@@ -6,6 +6,7 @@
 	import { swr, writeCache } from '$lib/cache';
 	import CommentCard from '$lib/components/CommentCard.svelte';
 	import DeleteDiscussionItem from '$lib/components/DeleteDiscussionItem.svelte';
+	import DiscussionPinLink from '$lib/components/DiscussionPinLink.svelte';
 	import Loading from '$lib/components/Loading.svelte';
 	import MarkdownEditor from '$lib/components/MarkdownEditor.svelte';
 	import ReactionBar from '$lib/components/ReactionBar.svelte';
@@ -176,7 +177,8 @@
 			loading = false;
 			untrack(() => {
 				readState.markRead(visible);
-				participation.rememberDiscussion(visible);
+				const incoming = participation.rememberDiscussion(visible);
+				if (incoming !== undefined) readState.markRevisionRead(visible.id, incoming);
 			});
 		}
 		try {
@@ -224,7 +226,7 @@
 			thread.updatedAt = reply.createdAt;
 		}
 		readState.markRead(thread);
-		participation.remember(thread.number, auth.viewer?.login);
+		participation.rememberReply(thread.number, reply.createdAt, auth.viewer?.login);
 	}
 
 	async function submitComment(e: SubmitEvent) {
@@ -375,12 +377,7 @@
 					Locked
 				</span>
 			{/if}
-			{#if ui.pinned.some((p) => p.number === discussion?.number)}
-				<span class="inline-flex items-center gap-1 rounded-full border border-fd-border px-2 py-0.5 text-xs">
-					<svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z" /></svg>
-					Pinned
-				</span>
-			{/if}
+			<DiscussionPinLink {discussion} pinned={ui.pinned.some((pin) => pin.number === discussion?.number)} showStatus />
 
 			<span class="ml-auto inline-flex items-center gap-1 text-xs">
 				{#if discussion.viewerCanUpdate && !editing}

@@ -58,14 +58,21 @@ class ReadState {
 	}
 
 	isUnread(discussion: DiscussionRevision): boolean {
-		return this.scope !== null && revisionOf(discussion) > this.latestRevision(this.scope + discussion.id);
+		return this.isRevisionUnread(discussion.id, revisionOf(discussion));
+	}
+
+	isRevisionUnread(discussionId: string, revision: number): boolean {
+		return this.scope !== null && revision > this.latestRevision(this.scope + discussionId);
 	}
 
 	markRead(discussion: DiscussionRevision): void {
+		this.markRevisionRead(discussion.id, revisionOf(discussion));
+	}
+
+	markRevisionRead(discussionId: string, revision: number): void {
 		if (this.scope === null) return;
-		const revision = revisionOf(discussion);
 		if (!Number.isFinite(revision)) return;
-		const key = this.scope + discussion.id;
+		const key = this.scope + discussionId;
 		if (revision <= this.latestRevision(key)) return;
 		this.revisions.set(key, revision);
 		storeRevision(key, revision);

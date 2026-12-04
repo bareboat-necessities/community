@@ -8,6 +8,7 @@
 	import { readState } from '$lib/read-state.svelte';
 	import DiscussionRow from './DiscussionRow.svelte';
 	import PinnedList from './PinnedList.svelte';
+	import ReplyEnvelope from './ReplyEnvelope.svelte';
 
 	let {
 		discussions,
@@ -18,6 +19,7 @@
 
 	const filters = [
 		{ id: 'all', label: 'All', requiresAccount: false },
+		{ id: 'needs-reply', label: 'Needs reply', requiresAccount: true },
 		{ id: 'unread', label: 'Unread', requiresAccount: false },
 		{ id: 'read', label: 'Read', requiresAccount: false },
 		{ id: 'participating', label: 'Participating', requiresAccount: true },
@@ -29,12 +31,13 @@
 	let visible = $state(forumConfig.content.pageSize);
 	const filter = $derived(filters.find(({ id }) => id === page.url.searchParams.get('filter')) ?? filters[0]);
 	const active = $derived(!auth.signedIn && filter.requiresAccount ? 'all' : filter.id);
-	const accountFilter = $derived(active === 'participating' || active === 'mentioned');
+	const accountFilter = $derived(auth.signedIn && filter.requiresAccount);
 	const activityPending = $derived(participation.status === 'idle' || participation.status === 'loading');
 	const pending = $derived(accountFilter && activityPending);
 	const feeds = $derived.by(() => {
 		const groups: Record<Filter, Feed> = {
 			all: { pinned: [], discussions: [] },
+			'needs-reply': { pinned: [], discussions: [] },
 			unread: { pinned: [], discussions: [] },
 			read: { pinned: [], discussions: [] },
 			participating: { pinned: [], discussions: [] },
@@ -49,6 +52,7 @@
 				seen.add(post.id);
 				groups.all[location].push(post);
 				groups[readState.isUnread(post) ? 'unread' : 'read'][location].push(post);
+				if (signedIn && participation.replyNeededAt(post.number) !== null) groups['needs-reply'][location].push(post);
 				if (signedIn && participation.isParticipating(post)) groups.participating[location].push(post);
 				if (signedIn && participation.isMentioned(post)) groups.mentioned[location].push(post);
 			}
@@ -62,6 +66,7 @@
 	const matching = $derived(feeds[active].discussions);
 	const message = $derived({
 		all: emptyMessage,
+		'needs-reply': 'No discussions need a reply from you here.',
 		unread: 'No unread discussions.',
 		read: 'No discussions read yet.',
 		participating: 'No discussions you’ve participated in here.',
@@ -94,6 +99,7 @@
 					? 'border-fd-primary/35 bg-fd-accent text-fd-accent-foreground'
 					: 'border-fd-border bg-fd-card text-fd-muted-foreground'}"
 			>
+				{#if option.id === 'needs-reply'}<ReplyEnvelope />{/if}
 				{option.label}
 				{#if option.id !== 'all'}
 					<span aria-hidden="true" class="min-w-5 rounded-full px-1.5 py-0.5 text-center text-xs leading-none font-semibold tabular-nums {hasMatches ? 'bg-fd-primary text-fd-primary-foreground' : 'bg-fd-muted text-fd-muted-foreground'}">
@@ -110,11 +116,11 @@
 
 {#if pending}
 	<p role="status" class="mb-3 text-sm text-fd-muted-foreground">
-		{active === 'mentioned' ? 'Checking your mentions…' : 'Checking your discussions and replies…'}
+		Checking your discussion activity…
 	</p>
 {:else if accountFilter && participation.status === 'error'}
 	<p role="status" class="mb-3 text-sm text-fd-muted-foreground">
-		{active === 'mentioned' ? 'Could not load all of your mentions from GitHub.' : 'Could not load all of your participation from GitHub.'}
+		Could not load all of your discussion activity from GitHub.
 		<button type="button" onclick={() => participation.setAccount(auth.viewer?.login ?? null)} class="font-medium text-fd-link hover:underline">Try again</button>
 	</p>
 {/if}

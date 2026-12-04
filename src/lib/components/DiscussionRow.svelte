@@ -6,13 +6,16 @@
 	import { participation } from '$lib/participation.svelte';
 	import { readState } from '$lib/read-state.svelte';
 	import { excerpt, timeAgo } from '$lib/utils';
+	import ReplyEnvelope from './ReplyEnvelope.svelte';
+	import DiscussionPinLink from './DiscussionPinLink.svelte';
 	import UserBadges from './UserBadges.svelte';
 
 	let {
 		discussion,
 		showCategory = true,
+		pinned = false,
 		commentId
-	}: { discussion: DiscussionListItem; showCategory?: boolean; commentId?: string } = $props();
+	}: { discussion: DiscussionListItem; showCategory?: boolean; pinned?: boolean; commentId?: string } = $props();
 
 	const article = $derived(isArticle(discussion.body));
 	const discussionHref = $derived(resolve('/d/[number]', { number: String(discussion.number) }));
@@ -20,6 +23,8 @@
 	const unread = $derived(readState.isUnread(discussion));
 	const participating = $derived(participation.isParticipating(discussion));
 	const mentioned = $derived(participation.isMentioned(discussion));
+	const replyNeededAt = $derived(participation.replyNeededAt(discussion.number));
+	const unreadReply = $derived(replyNeededAt !== null && readState.isRevisionUnread(discussion.id, replyNeededAt));
 </script>
 
 <!-- The whole card is clickable via the title's stretched overlay link; the
@@ -66,6 +71,13 @@
 			</p>
 		{/if}
 		<div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fd-muted-foreground">
+			{#if replyNeededAt !== null}
+				<span class="inline-flex items-center gap-1 rounded-full border border-fd-primary/45 px-2 py-0.5 font-semibold text-fd-primary {unreadReply ? 'bg-fd-accent' : ''}">
+					<ReplyEnvelope unread={unreadReply} />
+					{#if unreadReply}<span class="sr-only">Unread message. </span>{/if}
+					Needs reply
+				</span>
+			{/if}
 			{#if unread}
 				<span class="inline-flex items-center gap-1 font-semibold text-fd-primary">
 					<span class="size-1.5 rounded-full bg-fd-primary" aria-hidden="true"></span>Unread
@@ -100,6 +112,9 @@
 			{/if}
 			{#if commentId}
 				<span class="font-medium text-fd-link">Match in comments</span>
+			{/if}
+			{#if pinned}
+				<DiscussionPinLink {discussion} pinned />
 			{/if}
 			<span class="ml-auto inline-flex items-center gap-3">
 				{#if forumConfig.features.upvotes}

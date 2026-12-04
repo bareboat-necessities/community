@@ -61,6 +61,7 @@ export interface Reply {
 	id: string;
 	bodyHTML: string;
 	createdAt: string;
+	lastEditedAt?: string | null;
 	author: Actor | null;
 	reactionGroups: ReactionGroup[];
 	isAnswer?: boolean;

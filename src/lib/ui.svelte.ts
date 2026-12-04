@@ -23,6 +23,7 @@ export const ui = $state({
 	archivedAt: null as string | null,
 	archiveError: false,
 	viewerPermission: 'READ' as RepositoryPermission,
+	viewerPermissionAccount: null as string | null,
 	/** First page of the all-topics feed, shared by layout bootstrap and home */
 	home: null as DiscussionPage | null,
 	/** Discussions pinned on github.com, shown above regular lists */
@@ -77,8 +78,8 @@ export function removeDeletedDiscussionsFromOverview(): void {
  */
 export async function loadOverview() {
 	const readOnly = archiveMode();
-	const account = auth.viewer?.login;
-	const isCurrent = () => readOnly === archiveMode() && account === auth.viewer?.login;
+	const account = auth.viewer?.login ?? null;
+	const isCurrent = () => readOnly === archiveMode() && account === (auth.viewer?.login ?? null);
 	ui.archiveError = false;
 	if (readOnly) {
 		const [meta, index] = await Promise.all([fetchArchiveMeta(), fetchArchiveIndex()]);
@@ -91,6 +92,7 @@ export async function loadOverview() {
 		ui.categories = meta.categories.filter((c) => visibleSlug(c.slug));
 		ui.sections = meta.sections ?? forumConfig.content.sections;
 		ui.viewerPermission = 'READ';
+		ui.viewerPermissionAccount = null;
 		const nodes = index.discussions.filter((d) => visibleSlug(d.category.slug) && keepDiscussion(d));
 		ui.home = {
 			totalCount: nodes.length,
@@ -113,6 +115,7 @@ export async function loadOverview() {
 			ui.categories = data.categories;
 			ui.sections = meta?.sections ?? forumConfig.content.sections;
 			ui.viewerPermission = data.viewerPermission;
+			ui.viewerPermissionAccount = account;
 			ui.archivedAt = archive?.archivedAt ?? null;
 			const live = withoutDeleted(data.discussions);
 			if (archive) {
@@ -133,6 +136,24 @@ export async function loadOverview() {
 	} catch {
 		if (isCurrent()) ui.archiveError = true;
 	}
+}
+
+export function canManageDiscussionPins(): boolean {
+	return auth.signedIn && ui.viewerPermissionAccount === auth.viewer?.login && ui.viewerPermission !== 'READ';
+}
+
+let pendingPinManagementAccount: string | undefined;
+
+export function rememberPinManagementVisit(): void {
+	pendingPinManagementAccount = auth.viewer?.login;
+}
+
+/** GitHub changes the pin in another tab. Refresh when the moderator returns. */
+export async function refreshAfterPinManagementVisit(): Promise<void> {
+	const account = pendingPinManagementAccount;
+	pendingPinManagementAccount = undefined;
+	if (!account || !auth.signedIn || account !== auth.viewer?.login) return;
+	await loadOverview();
 }
 
 export function isAdmin(login: string | undefined | null): boolean {

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReplyActivity } from '$lib/github/reply-activity';
 import type { Actor, Comment, Reply } from '$lib/github/types';
 
 const { getDiscussionActivity } = vi.hoisted(() => ({ getDiscussionActivity: vi.fn() }));
@@ -10,14 +11,17 @@ const actor = (login: string): Actor => ({ login, avatarUrl: '', url: '' });
 const post = (number: number, login?: string) => ({ number, author: login ? actor(login) : null });
 
 const mention = '<a class="user-mention notranslate" data-hovercard-type="user" href="https://github.com/ALICE">@Alice</a>';
-const activity = (participated: number[] = [], mentioned: number[] = []) => ({ participated, mentioned });
+const activity = (participated: number[] = [], mentioned: number[] = [], replies = new Map<number, ReplyActivity>()) =>
+	({ participated, mentioned, replies });
 const detail = (number: number, nodes: Comment[], login?: string, bodyHTML = '') => ({
 	...post(number, login),
+	createdAt: '2026-12-03T16:00:00Z',
+	lastEditedAt: null,
 	bodyHTML,
 	comments: { nodes, totalCount: nodes.length, pageInfo: { endCursor: null, hasNextPage: false } }
 });
 const reply = (author: Actor | null, bodyHTML = '', isMinimized = false): Reply =>
-	({ id: 'reply', author, bodyHTML, isMinimized, createdAt: '', reactionGroups: [] });
+	({ id: 'reply', author, bodyHTML, isMinimized, createdAt: '2026-12-03T17:00:00Z', reactionGroups: [] });
 const comment = (author: Actor | null, nodes: Reply[] = [], bodyHTML = '', isMinimized = false): Comment => ({
 	...reply(author, bodyHTML, isMinimized), id: 'comment', isAnswer: false, replies: { nodes, totalCount: nodes.length }
 });
@@ -34,10 +38,12 @@ describe('participation', () => {
 		expect(participation.status).toBe('idle');
 		await participation.setAccount(null);
 		participation.remember(1, 'alice');
+		participation.rememberReply(1, '2026-12-03T18:01:00Z', 'alice');
 		participation.rememberDiscussion(detail(2, [comment(actor('alice'))], 'alice'));
 		expect(participation.isParticipating(post(1, 'alice'))).toBe(false);
 		expect(participation.isParticipating(post(2))).toBe(false);
 		expect(participation.isMentioned(post(2))).toBe(false);
+		expect(participation.replyNeededAt(1)).toBeNull();
 		expect(getDiscussionActivity).not.toHaveBeenCalled();
 	});
 
@@ -97,6 +103,64 @@ describe('participation', () => {
 		expect(participation.status).toBe('ready');
 		expect(participation.isParticipating(post(1))).toBe(true);
 		expect(participation.isParticipating(post(2))).toBe(true);
+	});
+
+	it('keeps an incoming message pending until the same account sends a reply', async () => {
+		const incoming = Date.parse('2026-12-03T18:00:00Z');
+		const response = '2026-12-03T18:01:00Z';
+		const lookup = Promise.withResolvers<ReturnType<typeof activity>>();
+		getDiscussionActivity.mockReturnValueOnce(lookup.promise);
+		const loading = participation.setAccount('Alice');
+		participation.rememberReply(1, response, 'Bob');
+		participation.rememberReply(2, response, 'ALICE');
+		lookup.resolve(activity([], [], new Map([
+			[1, { incoming, replied: -Infinity }],
+			[2, { incoming, replied: -Infinity }]
+		])));
+		await loading;
+		expect(participation.replyNeededAt(1)).toBe(incoming);
+		expect(participation.replyNeededAt(2)).toBeNull();
+		participation.rememberReply(1, 'invalid timestamp', 'alice');
+		expect(participation.replyNeededAt(1)).toBe(incoming);
+		participation.rememberReply(1, response, 'alice');
+		expect(participation.replyNeededAt(1)).toBeNull();
+		participation.rememberDiscussion(detail(1, [{
+			...comment(actor('bob')),
+			createdAt: '2026-12-03T18:02:00Z'
+		}], 'Alice'));
+		expect(participation.replyNeededAt(1)).toBe(Date.parse('2026-12-03T18:02:00Z'));
+		await participation.setAccount('bob');
+		expect(participation.replyNeededAt(1)).toBeNull();
+	});
+
+	it('refreshes after a minute and skips signed-out or overlapping requests', async () => {
+		let now = 1_000_000;
+		const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+		const pending = Promise.withResolvers<ReturnType<typeof activity>>();
+		const incoming = Date.parse('2026-12-03T18:00:00Z');
+		getDiscussionActivity.mockResolvedValueOnce(activity([], [], new Map([[1, { incoming, replied: -Infinity }]])))
+			.mockReturnValueOnce(pending.promise);
+		try {
+			participation.refresh();
+			expect(getDiscussionActivity).not.toHaveBeenCalled();
+			await participation.setAccount('Alice');
+			expect(participation.replyNeededAt(1)).toBe(incoming);
+			now += 59_999;
+			participation.refresh();
+			expect(getDiscussionActivity).toHaveBeenCalledTimes(1);
+			now++;
+			participation.refresh();
+			expect(participation.status).toBe('loading');
+			now += 60_000;
+			participation.refresh();
+			expect(getDiscussionActivity).toHaveBeenCalledTimes(2);
+			pending.resolve(activity([], [], new Map([[1, { incoming, replied: incoming + 60_000 }]])));
+			await participation.setAccount('ALICE');
+			expect(participation.status).toBe('ready');
+			expect(participation.replyNeededAt(1)).toBeNull();
+		} finally {
+			clock.mockRestore();
+		}
 	});
 
 	it('clears old account history and ignores an obsolete success or failure', async () => {

@@ -10,12 +10,18 @@
 	import { auth } from '$lib/github/auth.svelte';
 	import { participation } from '$lib/participation.svelte';
 	import { readState } from '$lib/read-state.svelte';
-	import { loadOverview, ui } from '$lib/ui.svelte';
+	import { loadOverview, refreshAfterPinManagementVisit, ui } from '$lib/ui.svelte';
 
 	let { children } = $props();
 	const home = $derived(page.route.id === '/');
 
 	onMount(() => { void auth.init(); });
+
+	function refreshWhenVisible() {
+		if (document.visibilityState !== 'visible') return;
+		void refreshAfterPinManagementVisit();
+		participation.refresh();
+	}
 
 	$effect(() => {
 		if (auth.loading) return;
@@ -29,7 +35,8 @@
 	});
 </script>
 
-<svelte:window onstorage={(event) => readState.syncStorage(event)} />
+<svelte:window onstorage={(event) => readState.syncStorage(event)} onfocus={refreshWhenVisible} />
+<svelte:document onvisibilitychange={refreshWhenVisible} />
 
 <svelte:head>
 	<link rel="icon" href={siteLogoUrl} />

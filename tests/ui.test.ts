@@ -136,6 +136,51 @@ describe('loadOverview', () => {
 	});
 });
 
+describe('discussion pin management', () => {
+	it('offers pin management only to the current signed-in GitHub moderator', async () => {
+		expect(mod.canManageDiscussionPins()).toBe(false);
+		await mod.loadOverview();
+		expect(mod.canManageDiscussionPins()).toBe(false);
+		getOverview.mockResolvedValue({ categories: cats, viewerPermission: 'ADMIN', discussions: feed, pinned: [] });
+		await mod.loadOverview();
+		expect(mod.canManageDiscussionPins()).toBe(true);
+		mockAuth.viewer = { login: 'next' };
+		expect(mod.canManageDiscussionPins()).toBe(false);
+		await mod.loadOverview();
+		mockAuth.signedIn = false;
+		expect(mod.canManageDiscussionPins()).toBe(false);
+	});
+
+	it('revalidates pins once after returning from GitHub and applies the current pin set', async () => {
+		await mod.loadOverview();
+		await mod.refreshAfterPinManagementVisit();
+		expect(getOverview).toHaveBeenCalledTimes(1);
+		expect(mod.ui.pinned).toEqual([{ id: 'p1' }]);
+
+		mod.rememberPinManagementVisit();
+		getOverview.mockResolvedValue({ categories: cats, viewerPermission: 'ADMIN', discussions: feed, pinned: [] });
+		await mod.refreshAfterPinManagementVisit();
+		await mod.refreshAfterPinManagementVisit();
+		expect(getOverview).toHaveBeenCalledTimes(2);
+		expect(getOverview).toHaveBeenLastCalledWith({ fresh: true });
+		expect(mod.ui.pinned).toEqual([]);
+	});
+
+	it('drops a pending refresh after sign-out or an account change', async () => {
+		mod.rememberPinManagementVisit();
+		mockAuth.signedIn = false;
+		await mod.refreshAfterPinManagementVisit();
+		mockAuth.signedIn = true;
+		mod.rememberPinManagementVisit();
+		mockAuth.viewer = { login: 'next' };
+		await mod.refreshAfterPinManagementVisit();
+		mockAuth.viewer = null;
+		mod.rememberPinManagementVisit();
+		await mod.refreshAfterPinManagementVisit();
+		expect(getOverview).not.toHaveBeenCalled();
+	});
+});
+
 describe('isAdmin', () => {
 	it('matches configured logins only', () => {
 		expect(mod.isAdmin('root')).toBe(true);
@@ -216,6 +261,7 @@ describe('archive mode', () => {
 		});
 
 		it('boots categories, feed, and pins from the snapshot with topic filtering', async () => {
+			mockAuth.viewer = null;
 			mockConfig.content.topics.exclude = ['hidden'];
 			fetchArchiveMeta.mockResolvedValue(meta);
 			fetchArchiveIndex.mockResolvedValue(index);
