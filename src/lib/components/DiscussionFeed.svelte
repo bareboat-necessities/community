@@ -24,14 +24,42 @@
 		{ id: 'mentioned', label: 'Mentioned', requiresAccount: true }
 	] as const;
 	type Filter = (typeof filters)[number]['id'];
+	type Feed = { pinned: DiscussionListItem[]; discussions: DiscussionListItem[] };
+	const filterId = $props.id();
 	let visible = $state(forumConfig.content.pageSize);
 	const filter = $derived(filters.find(({ id }) => id === page.url.searchParams.get('filter')) ?? filters[0]);
 	const active = $derived(!auth.signedIn && filter.requiresAccount ? 'all' : filter.id);
 	const accountFilter = $derived(active === 'participating' || active === 'mentioned');
-	const pending = $derived(accountFilter && participation.status === 'loading');
-	const pinnedIds = $derived(new Set(pinned.map(({ id }) => id)));
-	const visiblePins = $derived(pinned.filter(matches));
-	const matching = $derived(discussions.filter((discussion) => !pinnedIds.has(discussion.id) && matches(discussion)));
+	const activityPending = $derived(participation.status === 'idle' || participation.status === 'loading');
+	const pending = $derived(accountFilter && activityPending);
+	const feeds = $derived.by(() => {
+		const groups: Record<Filter, Feed> = {
+			all: { pinned: [], discussions: [] },
+			unread: { pinned: [], discussions: [] },
+			read: { pinned: [], discussions: [] },
+			participating: { pinned: [], discussions: [] },
+			mentioned: { pinned: [], discussions: [] }
+		};
+		const seen = new Set<string>();
+		const signedIn = auth.signedIn;
+
+		function addPosts(posts: DiscussionListItem[], location: keyof Feed) {
+			for (const post of posts) {
+				if (seen.has(post.id)) continue;
+				seen.add(post.id);
+				groups.all[location].push(post);
+				groups[readState.isUnread(post) ? 'unread' : 'read'][location].push(post);
+				if (signedIn && participation.isParticipating(post)) groups.participating[location].push(post);
+				if (signedIn && participation.isMentioned(post)) groups.mentioned[location].push(post);
+			}
+		}
+
+		addPosts(pinned, 'pinned');
+		addPosts(discussions, 'discussions');
+		return groups;
+	});
+	const visiblePins = $derived(feeds[active].pinned);
+	const matching = $derived(feeds[active].discussions);
 	const message = $derived({
 		all: emptyMessage,
 		unread: 'No unread discussions.',
@@ -39,16 +67,6 @@
 		participating: 'No discussions you’ve participated in here.',
 		mentioned: 'No discussions mention you here.'
 	}[active]);
-
-	function matches(discussion: DiscussionListItem) {
-		switch (active) {
-			case 'unread': return readState.isUnread(discussion);
-			case 'read': return !readState.isUnread(discussion);
-			case 'participating': return participation.isParticipating(discussion);
-			case 'mentioned': return participation.isMentioned(discussion);
-			default: return true;
-		}
-	}
 
 	function selectFilter(next: Filter) {
 		const url = new URL(page.url);
@@ -62,14 +80,30 @@
 <div class="mb-4 flex flex-wrap gap-1.5" role="group" aria-label="Filter discussions">
 	{#each filters as option (option.id)}
 		{#if !option.requiresAccount || auth.signedIn}
+			{@const count = feeds[option.id].pinned.length + feeds[option.id].discussions.length}
+			{@const resultLabel = `${count} ${count === 1 ? 'discussion' : 'discussions'}`}
+			{@const hasMatches = option.id !== 'all' && count > 0}
+			{@const known = !option.requiresAccount || participation.status === 'ready'}
 			<button
 				type="button"
+				aria-label={option.label}
+				aria-describedby={option.id === 'all' ? undefined : `${filterId}-${option.id}`}
 				aria-pressed={active === option.id}
 				onclick={() => selectFilter(option.id)}
-				class="min-h-9 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-fd-accent {active === option.id
-					? 'border-fd-primary/45 bg-fd-accent text-fd-accent-foreground'
+				class="inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring aria-pressed:border-fd-primary aria-pressed:ring-1 aria-pressed:ring-fd-primary {hasMatches
+					? 'border-fd-primary/35 bg-fd-accent text-fd-accent-foreground'
 					: 'border-fd-border bg-fd-card text-fd-muted-foreground'}"
-			>{option.label}</button>
+			>
+				{option.label}
+				{#if option.id !== 'all'}
+					<span aria-hidden="true" class="min-w-5 rounded-full px-1.5 py-0.5 text-center text-xs leading-none font-semibold tabular-nums {hasMatches ? 'bg-fd-primary text-fd-primary-foreground' : 'bg-fd-muted text-fd-muted-foreground'}">
+						{known ? count : count ? `${count}+` : activityPending ? '…' : '—'}
+					</span>
+					<span id={`${filterId}-${option.id}`} class="sr-only">
+						{known ? resultLabel : count ? `At least ${resultLabel}` : activityPending ? 'Checking for discussions' : 'Count unavailable'}
+					</span>
+				{/if}
+			</button>
 		{/if}
 	{/each}
 </div>
@@ -102,6 +136,6 @@
 			>Load more discussions</button>
 		</div>
 	{/if}
-{:else if !visiblePins.length && !pending}
+{:else if !visiblePins.length && (!accountFilter || participation.status === 'ready')}
 	<p class="rounded-xl border border-fd-border bg-fd-card p-5 text-fd-muted-foreground">{message}</p>
 {/if}
