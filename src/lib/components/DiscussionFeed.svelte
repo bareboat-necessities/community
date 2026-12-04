@@ -31,6 +31,11 @@
 	const filterId = $props.id();
 	let visible = $state(forumConfig.content.pageSize);
 	let readNotice = $state('');
+	let readConfirmation: HTMLDialogElement;
+	let cancelReadButton: HTMLButtonElement;
+	let markAllButton: HTMLButtonElement;
+	let confirmingAccount: string | null | undefined;
+	const undoId = $derived(readState.bulkUndoId);
 	const filter = $derived(filters.find(({ id }) => id === page.url.searchParams.get('filter')) ?? filters[0]);
 	const active = $derived(!auth.signedIn && filter.requiresAccount ? 'all' : filter.id);
 	const accountFilter = $derived(auth.signedIn && filter.requiresAccount);
@@ -83,7 +88,18 @@
 		void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
 	}
 
-	function markAllAsRead() {
+	function openReadConfirmation() {
+		if (readConfirmation.open) return;
+		confirmingAccount = auth.viewer?.login ?? null;
+		readConfirmation.showModal();
+		cancelReadButton.focus();
+	}
+
+	function markAllAsRead(event: SubmitEvent) {
+		event.preventDefault();
+		if (!readConfirmation.open) return;
+		readConfirmation.close();
+		if (confirmingAccount !== (auth.viewer?.login ?? null)) return;
 		const posts = [...ui.pinned, ...(ui.home?.nodes ?? discussions)];
 		readState.markAllRead(posts.map(({ id, number, createdAt, updatedAt }) => ({
 			id,
@@ -91,7 +107,14 @@
 			updatedAt,
 			replyAt: auth.signedIn ? participation.replyNeededAt(number) : null
 		})));
-		readNotice = 'All discussions marked as read.';
+		readNotice = '';
+	}
+
+	function undoMarkAllAsRead(id: string) {
+		if (readState.undoMarkAllRead(id)) {
+			readNotice = 'Previous unread status restored.';
+			markAllButton.focus();
+		}
 	}
 </script>
 
@@ -128,8 +151,10 @@
 		{/each}
 	</div>
 	<button
+		bind:this={markAllButton}
 		type="button"
-		onclick={markAllAsRead}
+		onclick={openReadConfirmation}
+		aria-haspopup="dialog"
 		title="Mark all discussions in the forum as read"
 		class="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-fd-border bg-fd-card px-3 py-1.5 text-sm font-medium text-fd-link hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring"
 	>
@@ -137,7 +162,27 @@
 		Mark all as read
 	</button>
 </div>
-<p role="status" class="sr-only">{readNotice}</p>
+
+<dialog
+	bind:this={readConfirmation}
+	aria-labelledby={`${filterId}-mark-all-title`}
+	aria-describedby={`${filterId}-mark-all-description`}
+	class="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md rounded-2xl border border-fd-border bg-fd-card p-5 text-fd-foreground shadow-xl backdrop:bg-black/50"
+>
+	<h2 id={`${filterId}-mark-all-title`} class="text-lg font-semibold">Mark all discussions as read?</h2>
+	<p id={`${filterId}-mark-all-description`} class="mt-2 text-sm text-fd-muted-foreground">This clears unread counts across the forum in this browser.</p>
+	<form method="dialog" onsubmit={markAllAsRead} class="mt-5 flex flex-wrap justify-end gap-2">
+		<button bind:this={cancelReadButton} type="button" onclick={() => readConfirmation.close()} class="rounded-lg border border-fd-border px-4 py-2 text-sm font-medium hover:bg-fd-accent">Cancel</button>
+		<button type="submit" class="rounded-lg bg-fd-primary px-4 py-2 text-sm font-semibold text-fd-primary-foreground hover:opacity-90">Mark all as read</button>
+	</form>
+</dialog>
+
+<div class={undoId ? 'mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-fd-border bg-fd-accent/40 px-3 py-2 text-sm' : readNotice ? 'mb-4 text-sm text-fd-muted-foreground' : 'sr-only'}>
+	<p role="status">{undoId ? 'All discussions marked as read.' : readNotice}</p>
+	{#if undoId}
+		<button type="button" value={undoId} onclick={(event) => undoMarkAllAsRead(event.currentTarget.value)} class="min-h-9 rounded-md px-2 font-semibold text-fd-link hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-fd-ring">Undo</button>
+	{/if}
+</div>
 
 {#if pending}
 	<p role="status" class="mb-3 text-sm text-fd-muted-foreground">
