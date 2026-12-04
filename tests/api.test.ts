@@ -650,6 +650,48 @@ describe('discussion deletion', () => {
 });
 
 describe('reactions and upvotes', () => {
+	it('reads users for one reaction and passes through the pagination cursor', async () => {
+		const actor = { login: 'sailor', avatarUrl: 'https://example.com/avatar', url: 'https://github.com/sailor' };
+		const pageInfo = { endCursor: 'NEXT', hasNextPage: true };
+		fetchMock.mockResolvedValue(gqlOk({
+			node: {
+				reactions: { totalCount: 30, pageInfo, nodes: [{ user: actor }, { user: null }, null] }
+			}
+		}));
+
+		await expect(api.listReactionActors('SID', 'HEART')).resolves.toEqual({
+			actors: [actor], totalCount: 30, pageInfo
+		});
+		await api.listReactionActors('SID', 'HEART', pageInfo.endCursor);
+		const first = JSON.parse(fetchMock.mock.calls[0][1].body);
+		const next = JSON.parse(fetchMock.mock.calls[1][1].body);
+		expect(first.query).toContain('... on Reactable');
+		expect(first.query).toContain('reactions(content: $content, first: 25, after: $after)');
+		expect(first.variables).toEqual({ id: 'SID', content: 'HEART', after: null });
+		expect(next.variables).toEqual({ id: 'SID', content: 'HEART', after: 'NEXT' });
+		expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer tok');
+		expect(invalidateCache).not.toHaveBeenCalled();
+	});
+
+	it('returns an empty list when GitHub returns no reaction nodes', async () => {
+		const pageInfo = { endCursor: null, hasNextPage: false };
+		fetchMock.mockResolvedValue(gqlOk({ node: { reactions: { totalCount: 0, pageInfo, nodes: null } } }));
+		await expect(api.listReactionActors('SID', 'EYES')).resolves.toEqual({
+			actors: [], totalCount: 0, pageInfo
+		});
+	});
+
+	it.each([null, {}])('reports unavailable reactions for node %j', async (node) => {
+		fetchMock.mockResolvedValue(gqlOk({ node }));
+		await expect(api.listReactionActors('SID', 'HEART')).rejects.toThrow(/unavailable/i);
+	});
+
+	it('requires GitHub sign-in to read reaction users', async () => {
+		mockAuth.token = null;
+		await expect(api.listReactionActors('SID', 'HEART')).rejects.toThrow(/Sign in/);
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
 	it.each([
 		[true, 'addReaction'],
 		[false, 'removeReaction']

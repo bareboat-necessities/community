@@ -32,7 +32,7 @@
 	import { fetchArchivedDiscussion } from '$lib/archive/client';
 	import { participation } from '$lib/participation.svelte';
 	import { readState } from '$lib/read-state.svelte';
-	import { archiveMode, loadOverview, refreshEditedDiscussionInOverview, removeDeletedDiscussionsFromOverview, ui } from '$lib/ui.svelte';
+	import { archiveMode, isAdmin, loadOverview, refreshEditedDiscussionInOverview, removeDeletedDiscussionsFromOverview, ui } from '$lib/ui.svelte';
 	import { formatDate, timeAgo } from '$lib/utils';
 
 	let discussion = $state<Discussion | null>(null);
@@ -96,6 +96,13 @@
 	const article = $derived(discussion ? isArticle(discussion.body) : false);
 	const canEdit = $derived(auth.signedIn && !navigating.to && discussion?.number === number && discussion?.viewerCanUpdate === true);
 	const canModerate = $derived(auth.signedIn && verifiedForModeration && !loading && !navigating.to && number !== null && discussion?.number === number);
+	const reactionPeopleViewer = $derived.by(() => {
+		const login = auth.viewer?.login;
+		if (!canModerate || !login) return null;
+		const author = discussion?.author?.login.toLowerCase() === login.toLowerCase();
+		const repositoryAdmin = ui.viewerPermissionAccount === login && ui.viewerPermission === 'ADMIN';
+		return author || repositoryAdmin || isAdmin(login) ? login : null;
+	});
 	const githubThreadUrl = $derived(number === null ? githubForumUrl : githubDiscussionUrl(number));
 
 	const reportUrl = $derived(
@@ -539,7 +546,12 @@
 			</button>
 			{/if}
 			{#if forumConfig.features.reactions}
-				<ReactionBar subjectId={discussion.id} groups={discussion.reactionGroups} readOnly={archiveMode()} />
+				<ReactionBar
+					subjectId={discussion.id}
+					groups={discussion.reactionGroups}
+					readOnly={archiveMode()}
+					{reactionPeopleViewer}
+				/>
 			{/if}
 		</div>
 

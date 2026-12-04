@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ReactionPeople from '$lib/components/ReactionPeople.svelte';
 	import { toggleReaction } from '$lib/github/api';
 	import { auth } from '$lib/github/auth.svelte';
 	import type { ReactionContent, ReactionGroup } from '$lib/github/types';
@@ -7,11 +8,13 @@
 	let {
 		subjectId,
 		groups,
-		readOnly = false
+		readOnly = false,
+		reactionPeopleViewer = null
 	}: {
 		subjectId: string;
 		groups: ReactionGroup[];
 		readOnly?: boolean;
+		reactionPeopleViewer?: string | null;
 	} = $props();
 
 	const EMOJI: Record<ReactionContent, string> = {
@@ -87,6 +90,12 @@
 	>
 		<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01" /></svg>
 	</button>
+
+	{#if reactionPeopleViewer && active.length > 0}
+		{#key `${subjectId}:${reactionPeopleViewer}`}
+			<ReactionPeople {subjectId} groups={active} emoji={EMOJI} />
+		{/key}
+	{/if}
 
 	{#if pickerOpen}
 		<div

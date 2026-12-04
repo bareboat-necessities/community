@@ -738,6 +738,48 @@ export async function addComment(
 	return data.addDiscussionComment.comment;
 }
 
+export interface ReactionActorPage {
+	actors: Actor[];
+	totalCount: number;
+	pageInfo: PageInfo;
+}
+
+export async function listReactionActors(
+	subjectId: string,
+	content: ReactionContent,
+	after: string | null = null
+): Promise<ReactionActorPage> {
+	const data = await gql<{
+		node: {
+			reactions?: {
+				totalCount: number;
+				pageInfo: PageInfo;
+				nodes: ({ user: Actor | null } | null)[] | null;
+			};
+		} | null;
+	}>(
+		`query ($id: ID!, $content: ReactionContent!, $after: String) {
+			node(id: $id) {
+				... on Reactable {
+					reactions(content: $content, first: 25, after: $after) {
+						totalCount
+						pageInfo { endCursor hasNextPage }
+						nodes { user { login avatarUrl url } }
+					}
+				}
+			}
+		}`,
+		{ id: subjectId, content, after }
+	);
+	const reactions = data.node?.reactions;
+	if (!reactions) throw new GitHubError('Reactions are unavailable for this post.', 404);
+	return {
+		actors: (reactions.nodes ?? []).flatMap((reaction) => reaction?.user ? [reaction.user] : []),
+		totalCount: reactions.totalCount,
+		pageInfo: reactions.pageInfo
+	};
+}
+
 export async function toggleReaction(subjectId: string, content: ReactionContent, on: boolean) {
 	const mutation = on ? 'addReaction' : 'removeReaction';
 	await gql(
