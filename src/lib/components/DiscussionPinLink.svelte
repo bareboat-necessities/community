@@ -13,7 +13,7 @@
 		showStatus?: boolean;
 	} = $props();
 
-	const label = $derived(pinned ? 'Unpin on GitHub' : 'Manage pin on GitHub');
+	const label = $derived(pinned ? 'Unpin on GitHub' : 'Pin on GitHub');
 </script>
 
 {#snippet pinIcon()}
@@ -21,6 +21,13 @@
 		<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1Z" />
 	</svg>
 {/snippet}
+
+{#if pinned && showStatus}
+	<span class="inline-flex items-center gap-1 rounded-full border border-fd-border px-2 py-0.5 text-xs">
+		{@render pinIcon()}
+		Pinned
+	</span>
+{/if}
 
 {#if canManageDiscussionPins()}
 	<a
@@ -33,12 +40,6 @@
 		onauxclick={(event) => { if (event.button === 1) rememberPinManagementVisit(); }}
 		class="relative z-10 inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border border-fd-border px-2.5 text-xs font-medium text-fd-link hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring"
 	>
-		{@render pinIcon()}
 		{label}
 	</a>
-{:else if pinned && showStatus}
-	<span class="inline-flex items-center gap-1 rounded-full border border-fd-border px-2 py-0.5 text-xs">
-		{@render pinIcon()}
-		Pinned
-	</span>
 {/if}

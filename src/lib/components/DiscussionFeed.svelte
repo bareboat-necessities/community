@@ -153,6 +153,9 @@
 <PinnedList discussions={visiblePins} {showCategory} />
 
 {#if matching.length}
+	{#if visiblePins.length}
+		<h2 class="mb-3 text-sm font-semibold">More discussions</h2>
+	{/if}
 	<div class="flex flex-col gap-2.5">
 		{#each matching.slice(0, visible) as discussion (discussion.id)}
 			<DiscussionRow {discussion} {showCategory} />
