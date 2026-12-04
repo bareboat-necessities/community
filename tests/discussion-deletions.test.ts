@@ -137,4 +137,35 @@ describe('applyDiscussionDeletions', () => {
 			expect(result.comments.nodes[0].replies).toEqual(partial.replies);
 		}
 	});
+
+	it('scrubs GitHub-minimized parents and removes moderated replies without losing live replies or their cursor', () => {
+		const keep = reply('visible');
+		const pageInfo = { endCursor: 'next-replies', hasNextPage: true };
+		const minimized = {
+			...comment('minimized'),
+			isMinimized: true,
+			replies: { nodes: [keep, { ...reply('hidden'), isMinimized: true }, { ...reply('gone'), deletedAt: '2026-11-01T13:00:00Z' }], totalCount: 6, pageInfo }
+		};
+		const result = deletions.applyDiscussionDeletions(thread([minimized]));
+		expect(result.comments.nodes).toEqual([{
+			id: minimized.id, createdAt: minimized.createdAt, author: null, bodyHTML: '<p>GitHub minimized this comment.</p>',
+			reactionGroups: [], isAnswer: false, isMinimized: true, viewerCanDelete: false,
+			replies: { nodes: [keep], totalCount: 4, pageInfo }
+		}]);
+		expect(deletions.applyDiscussionDeletions(result)).toEqual(result);
+	});
+
+	it('keeps a remotely deleted parent only when its replies may still be available', () => {
+		const deletedAt = '2026-11-01T13:00:00Z';
+		const deleted = { ...comment('deleted'), deletedAt };
+		const pending = {
+			...comment('pending'), deletedAt, replies: { nodes: [], totalCount: 0, pageInfo: { endCursor: 'pending', hasNextPage: true } }
+		};
+		const result = deletions.applyDiscussionDeletions(thread([deleted, pending]));
+		expect(result.comments.totalCount).toBe(1);
+		expect(result.comments.nodes).toEqual([{
+			id: pending.id, author: null, createdAt: pending.createdAt, bodyHTML: '<p>Comment deleted.</p>',
+			reactionGroups: [], isAnswer: false, viewerCanDelete: false, deletedAt, replies: pending.replies
+		}]);
+	});
 });

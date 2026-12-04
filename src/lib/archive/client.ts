@@ -12,6 +12,7 @@ import { forumConfig } from '$lib/config';
 import type { DiscussionSection } from '$lib/config/schema';
 import { isDeletedComment, isDeletedDiscussion } from '$lib/discussion-deletions';
 import type { Category, Discussion, DiscussionListItem, SearchResult } from '$lib/github/types';
+import { managedForum } from '$lib/managed';
 import type { DiscussionNavigation } from '$lib/sections';
 
 export interface ArchiveMeta {
@@ -70,7 +71,7 @@ export async function fetchDiscussionNavigation(meta: ArchiveMeta | null): Promi
 	if (meta?.navigation) return meta.navigation;
 	if (meta?.sections) return { sections: meta.sections, categorySlugs: [] };
 	try {
-		const res = await fetch(`${__GF_BASE_PATH__}/discussion-navigation.json`, { cache: 'no-cache' });
+		const res = await fetch(`${managedForum?.basePath ?? __GF_BASE_PATH__}/discussion-navigation.json`, { cache: 'no-cache' });
 		if (!res.ok) return null;
 		return (await res.json()) as DiscussionNavigation | null;
 	} catch {

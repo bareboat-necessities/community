@@ -1,9 +1,15 @@
 import userConfig from '$forum-config';
 import fallbackLogo from '../assets/favicon.svg';
+import { managedForum } from '../managed';
 import { applyRepoFallback, buildThemeCss, mergeConfig, resolveForumUrls, type ForumConfig } from './schema';
 
 const oauth = userConfig.auth?.oauth;
-const resolved = mergeConfig({
+const resolved = mergeConfig(managedForum ? {
+	site: { name: `${managedForum.repo} Discussions`, headerName: managedForum.repo, sourceUrl: managedForum.sourceUrl },
+	repo: { owner: managedForum.owner, name: managedForum.repo },
+	auth: { allowToken: false },
+	content: { articles: { enabled: false } }
+} : {
 	...userConfig,
 	auth: {
 		...userConfig.auth,

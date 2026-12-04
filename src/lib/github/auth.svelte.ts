@@ -1,5 +1,6 @@
 import { clearCache, setCacheScope } from '$lib/cache';
 import { forumConfig } from '$lib/config';
+import { managedForum } from '$lib/managed';
 import type { Viewer } from './types';
 
 const CALLBACK_PATH = '/auth/callback';
@@ -108,7 +109,7 @@ class Auth {
 	}
 
 	get oauthAvailable() {
-		return Boolean(forumConfig.auth.oauth.clientId && forumConfig.auth.oauth.proxyUrl);
+		return Boolean(managedForum || (forumConfig.auth.oauth.clientId && forumConfig.auth.oauth.proxyUrl));
 	}
 
 	get canSignIn() {
@@ -119,6 +120,22 @@ class Auth {
 	async init() {
 		if (this.request !== 0) return;
 		const request = ++this.request;
+		if (managedForum) {
+			try {
+				const response = await fetch('/auth/session', { cache: 'no-store' });
+				if (!response.ok || request !== this.request) return;
+				const { viewer } = await response.json() as { viewer: Viewer | null };
+				if (!viewer || request !== this.request) return;
+				this.token = `managed:${viewer.login}`;
+				this.viewer = viewer;
+				setCacheScope(viewer.login);
+			} catch {
+				// The app still offers a fresh sign-in if the session endpoint is temporarily unavailable.
+			} finally {
+				if (request === this.request) this.loading = false;
+			}
+			return;
+		}
 		const method = this.oauthAvailable ? 'oauth' : 'pat';
 		const stored = this.canSignIn && sessionStorage.getItem(storageKey(`${method}-token`));
 		try {
@@ -139,6 +156,14 @@ class Auth {
 
 	async beginOAuth(redirectUri: string, returnTo = location.href) {
 		if (!this.oauthAvailable) throw new Error('GitHub sign-in is unavailable.');
+		if (managedForum) {
+			const current = new URL(returnTo, location.origin);
+			const local = current.origin === location.origin &&
+				(current.pathname === managedForum.basePath || current.pathname.startsWith(`${managedForum.basePath}/`));
+			const destination = local ? `${current.pathname}${current.search}${current.hash}` : managedForum.basePath;
+			location.assign(`/auth/start?${new URLSearchParams({ returnTo: destination })}`);
+			return;
+		}
 		const callback = new URL(redirectUri);
 		if (
 			callback.origin !== location.origin ||
@@ -225,6 +250,7 @@ class Auth {
 		sessionStorage.removeItem(storageKey('oauth-flow'));
 		clearCache();
 		setCacheScope(null);
+		if (managedForum) void fetch('/auth/sign-out', { method: 'POST' }).catch(() => { /* the local session is already cleared */ });
 	}
 
 	private async setSession(token: string, method: AuthMethod, request: number) {

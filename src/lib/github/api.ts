@@ -1,10 +1,13 @@
 import { invalidateCache } from '$lib/cache';
 import { forumConfig } from '$lib/config';
+import { managedForum } from '$lib/managed';
 import { auth } from './auth.svelte';
 import { collectDiscussionActivity, type DiscussionActivity, type ReplyActivity, type ReplyActivityDiscussion } from './reply-activity';
+import { mergeThreadRows, type ThreadPage } from './thread-pages';
 import type {
 	Actor,
 	Category,
+	Comment,
 	Discussion,
 	DiscussionEdit,
 	DiscussionListItem,
@@ -43,10 +46,10 @@ async function gql<T>(
 	if (!token) {
 		throw new GitHubError('Sign in to browse the forum — GitHub Discussions requires an API token.', 401);
 	}
-	const res = await fetch('https://api.github.com/graphql', {
+	const res = await fetch(managedForum ? `${managedForum.basePath}/api/graphql` : 'https://api.github.com/graphql', {
 		method: 'POST',
 		headers: {
-			Authorization: `Bearer ${token}`,
+			...(!managedForum ? { Authorization: `Bearer ${token}` } : {}),
 			'Content-Type': 'application/json'
 		},
 		body: JSON.stringify({ query, variables })
@@ -358,6 +361,15 @@ export async function listDiscussions(opts: {
 	return data.repository.discussions;
 }
 
+const THREAD_REPLY = `id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete deletedAt
+	${ACTOR}
+	${REACTIONS}`;
+const THREAD_PAGE_FIELDS = `totalCount pageInfo { endCursor hasNextPage }`;
+const THREAD_REPLY_PAGE = `${THREAD_PAGE_FIELDS} nodes { ${THREAD_REPLY} }`;
+const THREAD_COMMENT = `${THREAD_REPLY}
+	replies(first: 10) { ${THREAD_REPLY_PAGE} }`;
+const THREAD_COMMENT_PAGE = `${THREAD_PAGE_FIELDS} nodes { ${THREAD_COMMENT} }`;
+
 export async function getDiscussion(number: number): Promise<Discussion> {
 	const data = await gql<{ repository: { discussion: Discussion } }>(
 		`query ($owner: String!, $repo: String!, $number: Int!) {
@@ -368,24 +380,7 @@ export async function getDiscussion(number: number): Promise<Discussion> {
 					${ACTOR}
 					category { id name slug emojiHTML description isAnswerable }
 					${REACTIONS}
-					comments(first: 100) {
-						totalCount
-						pageInfo { endCursor hasNextPage }
-						nodes {
-							id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete deletedAt
-							${ACTOR}
-							${REACTIONS}
-							replies(first: 100) {
-								totalCount
-								pageInfo { endCursor hasNextPage }
-								nodes {
-									id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete deletedAt
-									${ACTOR}
-									${REACTIONS}
-								}
-							}
-						}
-					}
+					comments(first: 25) { ${THREAD_COMMENT_PAGE} }
 				}
 			}
 		}`,
@@ -393,6 +388,60 @@ export async function getDiscussion(number: number): Promise<Discussion> {
 	);
 	if (!data.repository.discussion) throw new GitHubError('Discussion not found.', 404);
 	return data.repository.discussion;
+}
+
+function nextThreadPage<T extends Reply>(page: ThreadPage<T> | undefined, after: string, label: string): ThreadPage<T> {
+	if (!page) throw new GitHubError(`This ${label} is no longer available.`, 404);
+	if (page.pageInfo.hasNextPage && (!page.pageInfo.endCursor || page.pageInfo.endCursor === after)) {
+		throw new GitHubError('GitHub returned an unusable page. Please try again.');
+	}
+	return page;
+}
+
+export async function listDiscussionComments(id: string, after: string): Promise<ThreadPage<Comment>> {
+	const data = await gql<{ node: { comments?: ThreadPage<Comment> } | null }>(
+		`query ($id: ID!, $after: String!) {
+			node(id: $id) { ... on Discussion {
+				comments(first: 25, after: $after) { ${THREAD_COMMENT_PAGE} }
+			} }
+		}`,
+		{ id, after }, { tolerateNotFound: true }
+	);
+	return nextThreadPage(data.node?.comments, after, 'discussion');
+}
+
+export async function listDiscussionReplies(id: string, after: string): Promise<ThreadPage<Reply>> {
+	const data = await gql<{ node: { replies?: ThreadPage<Reply> } | null }>(
+		`query ($id: ID!, $after: String!) {
+			node(id: $id) { ... on DiscussionComment {
+				replies(first: 25, after: $after) { ${THREAD_REPLY_PAGE} }
+			} }
+		}`,
+		{ id, after }, { tolerateNotFound: true }
+	);
+	return nextThreadPage(data.node?.replies, after, 'comment');
+}
+
+/** Resolve a linked message without walking every intervening comment and reply page. */
+export async function getLinkedDiscussionComment(discussionId: string, id: string): Promise<Comment | null> {
+	const data = await gql<{ node: (Comment & { discussion: { id: string } | null; replyTo: Comment | null }) | null }>(
+		`query ($id: ID!) {
+			node(id: $id) { ... on DiscussionComment {
+				${THREAD_COMMENT}
+				discussion { id }
+				replyTo { ${THREAD_COMMENT} }
+			} }
+		}`,
+		{ id }, { tolerateNotFound: true }
+	);
+	const node = data.node;
+	if (node?.discussion?.id !== discussionId) return null;
+	const { discussion, replyTo, ...comment } = node;
+	if (!replyTo) return comment;
+	return {
+		...replyTo,
+		replies: { ...replyTo.replies, nodes: mergeThreadRows(replyTo.replies.nodes, [comment]) }
+	};
 }
 
 type ParticipantPost = Pick<Reply, 'author' | 'isMinimized' | 'deletedAt'>;
@@ -825,10 +874,10 @@ export async function renderMarkdown(
 		context: opts.context ?? `${forumConfig.repo.owner}/${forumConfig.repo.name}`
 	});
 	const render = (credential: string | null) =>
-		fetch('https://api.github.com/markdown', {
+		fetch(managedForum ? `${managedForum.basePath}/api/markdown` : 'https://api.github.com/markdown', {
 			method: 'POST',
 			headers: {
-				...(credential ? { Authorization: `Bearer ${credential}` } : {}),
+				...(credential && !managedForum ? { Authorization: `Bearer ${credential}` } : {}),
 				'Content-Type': 'application/json'
 			},
 			body

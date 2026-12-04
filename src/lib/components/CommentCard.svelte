@@ -19,6 +19,7 @@
 		githubThreadUrl,
 		onposted,
 		ondelete,
+		onloadreplies,
 		moderationEnabled,
 		mentionPeople,
 		loadingMentionPeople,
@@ -32,6 +33,7 @@
 		/** Called with the created reply — the parent inserts it into the thread */
 		onposted: (reply: Reply) => void;
 		ondelete: (id: string) => Promise<void>;
+		onloadreplies?: (id: string) => Promise<void>;
 		moderationEnabled: boolean;
 		mentionPeople: readonly Actor[];
 		loadingMentionPeople: boolean;
@@ -44,11 +46,15 @@
 	let busy = $state(false);
 	let uploading = $state(false);
 	let error = $state<string | null>(null);
+	let loadingReplies = $state(false);
+	let replyPageError = $state<string | null>(null);
 	const githubCommentUrl = $derived(
 		githubThreadUrl && `${githubThreadUrl}${comment.url?.match(/#discussioncomment-\d+$/)?.[0] ?? ''}`
 	);
 	const viewer = $derived(auth.viewer?.login.toLowerCase());
-	const deleted = $derived(isDeletedComment(comment.id));
+	const deleted = $derived(Boolean(comment.deletedAt) || isDeletedComment(comment.id));
+	const hidden = $derived(deleted || comment.isMinimized === true);
+	const hasMoreReplies = $derived(Boolean(onloadreplies && comment.replies.pageInfo?.hasNextPage && comment.replies.pageInfo.endCursor));
 	const ownComment = $derived(isOwn(comment.author));
 	const ownReply = $derived(comment.replies.nodes.some((reply) => isOwn(reply.author)));
 
@@ -57,7 +63,7 @@
 	}
 
 	function startReply() {
-		if (locked || deleted) return;
+		if (locked || hidden) return;
 		if (!auth.signedIn) {
 			const returnTo = new URL(location.href);
 			returnTo.hash = comment.id;
@@ -70,7 +76,7 @@
 
 	async function submitReply(e: SubmitEvent) {
 		e.preventDefault();
-		if (busy || uploading || locked || deleted || !auth.signedIn || !replyBody.trim()) return;
+		if (busy || uploading || locked || hidden || !auth.signedIn || !replyBody.trim()) return;
 		const token = auth.token;
 		const publishReply = onposted;
 		busy = true;
@@ -85,6 +91,19 @@
 			error = err instanceof Error ? err.message : 'Failed to post reply.';
 		} finally {
 			busy = false;
+		}
+	}
+
+	async function loadReplies() {
+		if (!onloadreplies || !hasMoreReplies || loadingReplies) return;
+		loadingReplies = true;
+		replyPageError = null;
+		try {
+			await onloadreplies(comment.id);
+		} catch (err) {
+			replyPageError = err instanceof Error ? err.message : 'Could not load more replies.';
+		} finally {
+			loadingReplies = false;
 		}
 	}
 </script>
@@ -126,7 +145,7 @@
 		: ownComment || ownReply ? 'border-fd-primary/45' : 'border-fd-border'}"
 	id={comment.id}
 >
-	{#if !deleted}
+	{#if !hidden}
 		<div class="flex flex-wrap items-center gap-2 border-b border-fd-border px-4 py-2.5">
 			{@render authorLine(comment.author, comment.createdAt)}
 			{#if ownComment || ownReply}
@@ -138,11 +157,15 @@
 		</div>
 	{/if}
 
-	<div class="markdown px-4 py-3">
-		{@html comment.bodyHTML}
-	</div>
+	{#if hidden}
+		<p class="px-4 py-3 text-sm text-fd-muted-foreground">{deleted ? 'Comment deleted.' : 'GitHub minimized this comment.'}</p>
+	{:else}
+		<div class="markdown px-4 py-3">
+			{@html comment.bodyHTML}
+		</div>
+	{/if}
 
-	{#if !deleted}
+	{#if !hidden}
 		<div class="flex flex-wrap items-center gap-3 px-4 pb-3">
 			{#if forumConfig.features.reactions}
 				<ReactionBar subjectId={comment.id} groups={comment.reactionGroups} readOnly={!!githubThreadUrl} />
@@ -160,7 +183,7 @@
 		</div>
 	{/if}
 
-	{#if comment.replies.nodes.length > 0 || replying}
+	{#if comment.replies.nodes.length > 0 || hasMoreReplies || replying}
 		<div class="space-y-3 border-t border-fd-border bg-fd-muted/30 px-4 py-3">
 			{#each comment.replies.nodes as reply (reply.id)}
 				{@const yours = isOwn(reply.author)}
@@ -191,7 +214,16 @@
 				</div>
 			{/each}
 
-			{#if replying && !deleted}
+			{#if hasMoreReplies}
+				<div>
+					<button type="button" onclick={loadReplies} disabled={loadingReplies} class="rounded-lg border border-fd-border px-3 py-1.5 text-sm font-medium hover:bg-fd-accent disabled:opacity-50">
+						{loadingReplies ? 'Loading replies…' : 'Load more replies'}
+					</button>
+					{#if replyPageError}<p role="alert" class="mt-2 text-sm text-red-500">{replyPageError}</p>{/if}
+				</div>
+			{/if}
+
+			{#if replying && !hidden}
 				<form onsubmit={submitReply} class="pt-1">
 					<MarkdownEditor bind:value={replyBody} bind:uploading uploadDisabled={busy || locked} label="Reply" rows={3} placeholder="Write a reply…" {mentionPeople} {loadingMentionPeople} {onMentionOpen} {retryMentionPeople} />
 					{#if error}<p role="alert" class="mt-2 text-sm text-red-500">{error}</p>{/if}

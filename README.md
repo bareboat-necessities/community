@@ -2,9 +2,11 @@
 
 Discussion Kit is a reusable forum for an existing GitHub Discussions repository. It serves a static front end and uses GitHub for discussions, comments, and permissions. A forum can be deployed in the Discussions repository or in a separate repository under any GitHub account or organization.
 
+Start with a tagged release and follow the deployment checklist for a repository or organization forum. [Releases](https://github.com/bareboat-necessities/community/releases) · [Self-hosting guide](docs/self-hosting.md)
+
 ## Set up a forum
 
-1. Fork or copy this repository and clone your copy. Enable **Discussions** on the repository whose discussions you want to show. [GitHub Discussions setup](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/enabling-or-disabling-github-discussions-for-a-repository)
+1. Fork or copy this repository. Check out a release tag to start from a reproducible version. Enable **Discussions** on the repository whose discussions you want to show. [GitHub Discussions setup](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/enabling-or-disabling-github-discussions-for-a-repository)
 2. Update [`forum.config.ts`](forum.config.ts) for your project. The app uses `repo.owner` and `repo.name` when configured, then fills missing values from `DISCUSSIONS_REPOSITORY`, then from the repository that builds the site in GitHub Actions.
 3. Use Node.js 24 to install dependencies and start the app. If the config leaves the Discussions repository unset, pass its name as shown below.
 
@@ -71,4 +73,4 @@ Set `FORUM_CONFIG` to select a profile locally. Set `BASE_PATH` when testing a d
 
 ## License
 
-Based on [Discussion Kit by Reece Harris](https://github.com/NotReeceHarris/discussion-kit/tree/1971c4352e490575811586718381779cc7c420dc), distributed under the [GNU GPL v3](LICENSE).
+Based on [Discussion Kit by Reece Harris](https://github.com/NotReeceHarris/discussion-kit/tree/1971c4352e490575811586718381779cc7c420dc), distributed under the [GNU GPL v3](LICENSE). See the [modification notice](MODIFICATIONS.md) and [release guide](docs/releases.md) for source and distribution details.

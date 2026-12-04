@@ -280,13 +280,82 @@ describe('getDiscussion', () => {
 		fetchMock.mockResolvedValue(gqlOk({ repository: { discussion } }));
 		expect(await api.getDiscussion(7)).toEqual(discussion);
 		const { query } = JSON.parse(fetchMock.mock.calls[0][1].body);
-		expect(query).toMatch(/comments\(first: 100\)[\s\S]*nodes \{\s*id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete/);
-		expect(query).toMatch(/replies\(first: 100\)[\s\S]*pageInfo \{ endCursor hasNextPage \}[\s\S]*nodes \{\s*id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete/);
+		expect(query).toMatch(/comments\(first: 25\)[\s\S]*nodes \{\s*id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete deletedAt/);
+		expect(query).toMatch(/replies\(first: 10\)[\s\S]*pageInfo \{ endCursor hasNextPage \}[\s\S]*nodes \{\s*id bodyHTML createdAt lastEditedAt isAnswer isMinimized viewerCanDelete deletedAt/);
 	});
 
 	it('throws when it does not exist', async () => {
 		fetchMock.mockResolvedValue(gqlOk({ repository: { discussion: null } }));
 		await expect(api.getDiscussion(999)).rejects.toThrow(/not found/i);
+	});
+});
+
+describe('discussion message paging', () => {
+	const page = {
+		totalCount: 54,
+		nodes: [{ id: 'returned' }],
+		pageInfo: { hasNextPage: true, endCursor: 'next' }
+	};
+
+	it('fetches only the requested discussion comment page with its reply previews', async () => {
+		fetchMock.mockResolvedValue(gqlOk({ node: { comments: page } }));
+		await expect(api.listDiscussionComments('D', 'current')).resolves.toEqual(page);
+		const { query, variables } = JSON.parse(fetchMock.mock.calls[0][1].body);
+		expect(variables).toEqual({ id: 'D', after: 'current' });
+		expect(query).toContain('... on Discussion {');
+		expect(query).toContain('comments(first: 25, after: $after)');
+		expect(query).toContain('replies(first: 10)');
+	});
+
+	it('fetches only the requested reply page and accepts a terminal null cursor', async () => {
+		const final = { ...page, pageInfo: { hasNextPage: false, endCursor: null } };
+		fetchMock.mockResolvedValue(gqlOk({ node: { replies: final } }));
+		await expect(api.listDiscussionReplies('C', 'current')).resolves.toEqual(final);
+		const { query, variables } = JSON.parse(fetchMock.mock.calls[0][1].body);
+		expect(variables).toEqual({ id: 'C', after: 'current' });
+		expect(query).toContain('... on DiscussionComment {');
+		expect(query).toContain('replies(first: 25, after: $after)');
+	});
+
+	it('reports a removed discussion or a reply target of the wrong type', async () => {
+		fetchMock.mockResolvedValueOnce(gqlOk({ node: null })).mockResolvedValueOnce(gqlOk({ node: {} }));
+		await expect(api.listDiscussionComments('D', 'current')).rejects.toThrow('This discussion is no longer available.');
+		await expect(api.listDiscussionReplies('C', 'current')).rejects.toThrow('This comment is no longer available.');
+	});
+
+	it.each([null, 'current'])('reports a non-progressing pagination cursor of %j', async (endCursor) => {
+		fetchMock.mockResolvedValue(gqlOk({ node: { replies: { ...page, pageInfo: { hasNextPage: true, endCursor } } } }));
+		await expect(api.listDiscussionReplies('C', 'current')).rejects.toThrow('GitHub returned an unusable page.');
+	});
+});
+
+describe('linked discussion messages', () => {
+	const replies = { nodes: [], totalCount: 0 };
+	const comment = { id: 'C', createdAt: '2026-01-01T00:00:00Z', replies };
+
+	it.each([null, {}, { discussion: null }, { discussion: { id: 'OTHER' } }])('ignores missing or foreign target %j', async (node) => {
+		fetchMock.mockResolvedValue(gqlOk({ node }));
+		await expect(api.getLinkedDiscussionComment('D', 'C')).resolves.toBeNull();
+	});
+
+	it('returns a linked top-level comment only when it belongs to the requested discussion', async () => {
+		fetchMock.mockResolvedValue(gqlOk({ node: { ...comment, discussion: { id: 'D' }, replyTo: null } }));
+		await expect(api.getLinkedDiscussionComment('D', 'C')).resolves.toEqual(comment);
+		const { query, variables } = JSON.parse(fetchMock.mock.calls[0][1].body);
+		expect(variables).toEqual({ id: 'C' });
+		expect(query).toContain('discussion { id }');
+		expect(query).toContain('replyTo {');
+	});
+
+	it('keeps a linked reply within its original comment and does not move the reply cursor', async () => {
+		const parent = {
+			id: 'P',
+			replies: { nodes: [{ id: 'B', createdAt: '2025-12-30T00:00:00Z' }], totalCount: 25, pageInfo: { endCursor: 'CUR', hasNextPage: true } }
+		};
+		fetchMock.mockResolvedValue(gqlOk({ node: { ...comment, discussion: { id: 'D' }, replyTo: parent } }));
+		await expect(api.getLinkedDiscussionComment('D', 'C')).resolves.toEqual({
+			...parent, replies: { ...parent.replies, nodes: [...parent.replies.nodes, comment] }
+		});
 	});
 });
 

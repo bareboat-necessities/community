@@ -20,14 +20,18 @@
 		deleteDiscussion,
 		deleteDiscussionComment,
 		getDiscussion,
+		getLinkedDiscussionComment,
 		isArticle,
 		listAdditionalDiscussionParticipants,
+		listDiscussionComments,
+		listDiscussionReplies,
 		stripMarker,
 		toggleUpvote,
 		updateDiscussion
 	} from '$lib/github/api';
 	import { auth } from '$lib/github/auth.svelte';
 	import { discussionParticipants } from '$lib/github/mention-people';
+	import { appendThreadPage, mergeThreadRows } from '$lib/github/thread-pages';
 	import type { Actor, Discussion, Reply } from '$lib/github/types';
 	import { fetchArchivedDiscussion } from '$lib/archive/client';
 	import { participation } from '$lib/participation.svelte';
@@ -47,6 +51,9 @@
 	let upvoteBusy = $state(false);
 	let viewRevision = 0;
 	let threadMutation = 0;
+	let paginationStarted = false;
+	let loadingComments = $state(false);
+	let commentPageError = $state<string | null>(null);
 	let additionalPeople = $state<Actor[]>([]);
 	let mentionLookupRequested = $state(false);
 	let mentionLookupAttempt = $state(0);
@@ -193,9 +200,10 @@
 		if (!stillViewing() || !discussion) return;
 		discussion = applyDiscussionDeletions(discussion);
 		persist();
+		if (paginationStarted) return;
 		const mutation = threadMutation;
 		void getDiscussion(thread.number).then((fresh) => {
-			if (!stillViewing() || threadMutation !== mutation) return;
+			if (!stillViewing() || threadMutation !== mutation || paginationStarted) return;
 			discussion = applyDiscussionDeletions(applyDiscussionEdit(fresh));
 			readState.markRead(discussion);
 			persist();
@@ -205,9 +213,10 @@
 	$effect(() => {
 		const requestedNumber = number;
 		const readOnly = archiveMode();
+		const token = auth.token;
 		if (requestedNumber === null || auth.loading || (!auth.signedIn && !readOnly)) return;
 		let current = true;
-		void load(requestedNumber, readOnly, () => current);
+		void load(requestedNumber, readOnly, () => current && token === auth.token);
 		return () => {
 			current = false;
 		};
@@ -219,6 +228,9 @@
 		verifiedForModeration = false;
 		error = null;
 		discussion = null;
+		paginationStarted = false;
+		loadingComments = false;
+		commentPageError = null;
 		additionalPeople = [];
 		mentionLookupRequested = false;
 		loadingMentionPeople = false;
@@ -260,18 +272,92 @@
 				}
 				display(archived, false);
 			} else {
-				await swr(`discussion:${requestedNumber}`, async () => applyDiscussionEdit(await getDiscussion(requestedNumber)), (fresh, { fromCache }) => display(fresh, !fromCache));
+				await swr(`discussion:${requestedNumber}`, async () => {
+					return applyDiscussionDeletions(applyDiscussionEdit(await getDiscussion(requestedNumber)));
+				}, (fresh, { fromCache }) => display(fresh, !fromCache));
 			}
-			await tick();
-			if (isCurrent()) {
-				const anchor = page.url.hash.slice(1);
-				if (anchor) document.getElementById(anchor)?.scrollIntoView({ block: 'start' });
-			}
+			await scrollToMessage(isCurrent);
 		} catch (err) {
 			if (isCurrent()) error = err instanceof Error ? err.message : 'Failed to load discussion.';
 		} finally {
 			if (isCurrent()) loading = false;
 		}
+	}
+
+	async function scrollToMessage(isCurrent: () => boolean) {
+		const hash = page.url.hash;
+		if (!hash) return;
+		try {
+			const anchor = decodeURIComponent(hash.slice(1));
+			await tick();
+			if (!isCurrent() || page.url.hash !== hash) return;
+			let target = document.getElementById(anchor);
+			const thread = discussion;
+			if (!target && verifiedForModeration && thread && /^[\w+/=-]{8,200}$/.test(anchor)) {
+				const linked = await getLinkedDiscussionComment(thread.id, anchor);
+				if (!linked || !isCurrent() || discussion?.id !== thread.id || page.url.hash !== hash) return;
+				const existing = discussion.comments.nodes.find(({ id }) => id === linked.id);
+				if (existing) existing.replies.nodes = mergeThreadRows(existing.replies.nodes, linked.replies.nodes.filter(({ id }) => id === anchor));
+				else discussion.comments.nodes = mergeThreadRows(discussion.comments.nodes, [linked]);
+				paginationStarted = true;
+				updateVisibleMessages(discussion);
+				await tick();
+				target = document.getElementById(anchor);
+			}
+			if (isCurrent() && page.url.hash === hash) target?.scrollIntoView({ block: 'start' });
+		} catch {
+			// An unavailable link must not hide the discussion or its other replies.
+		}
+	}
+
+	async function loadMoreComments() {
+		const thread = discussion;
+		const after = thread?.comments.pageInfo.endCursor;
+		if (!canModerate || !thread || !thread.comments.pageInfo.hasNextPage || !after || loadingComments) return;
+		const current = currentDiscussion(thread.id);
+		paginationStarted = true;
+		loadingComments = true;
+		commentPageError = null;
+		try {
+			const page = await listDiscussionComments(thread.id, after);
+			const visible = current();
+			if (!visible) return;
+			visible.comments = appendThreadPage(visible.comments, page);
+			updateVisibleMessages(visible);
+		} catch (err) {
+			if (current()) commentPageError = err instanceof Error ? err.message : 'Could not load more comments.';
+		} finally {
+			if (current()) loadingComments = false;
+		}
+	}
+
+	async function loadMoreReplies(commentId: string) {
+		const thread = discussion;
+		const comment = thread?.comments.nodes.find(({ id }) => id === commentId);
+		const cursor = comment?.replies.pageInfo;
+		if (!canModerate || !thread || !cursor?.hasNextPage || !cursor.endCursor) return;
+		const current = currentDiscussion(thread.id);
+		paginationStarted = true;
+		const page = await listDiscussionReplies(commentId, cursor.endCursor);
+		const visible = current();
+		const parent = visible?.comments.nodes.find(({ id }) => id === commentId);
+		if (!visible || !parent) return;
+		parent.replies = appendThreadPage(parent.replies, page);
+		updateVisibleMessages(visible);
+	}
+
+	function currentDiscussion(id: string) {
+		const token = auth.token;
+		const revision = viewRevision;
+		return () => viewRevision === revision && auth.token === token && discussion?.id === id ? discussion : null;
+	}
+
+	function updateVisibleMessages(thread: Discussion) {
+		const visible = applyDiscussionDeletions(thread);
+		discussion = visible;
+		const incoming = participation.rememberDiscussion(visible);
+		if (incoming !== undefined) readState.markRevisionRead(visible.id, incoming);
+		persist();
 	}
 
 	/** Persist the locally-updated thread so the cache stays fresh */
@@ -570,11 +656,20 @@
 						githubThreadUrl={archiveMode() ? githubThreadUrl : undefined}
 						onposted={replyHandler(discussion.id, comment.id)}
 						ondelete={removeComment}
+						onloadreplies={canModerate ? loadMoreReplies : undefined}
 						moderationEnabled={canModerate}
 						{...mentionEditorProps}
 					/>
 				{/each}
 			</div>
+			{#if canModerate && discussion.comments.pageInfo.hasNextPage && discussion.comments.pageInfo.endCursor}
+				<div class="mt-4">
+					<button type="button" onclick={loadMoreComments} disabled={loadingComments} class="rounded-lg border border-fd-border px-3 py-2 text-sm font-medium hover:bg-fd-accent disabled:opacity-50">
+						{loadingComments ? 'Loading comments…' : 'Load more comments'}
+					</button>
+					{#if commentPageError}<p role="alert" class="mt-2 text-sm text-red-500">{commentPageError}</p>{/if}
+				</div>
+			{/if}
 
 			{#if discussion.locked}
 				<p class="mt-6 rounded-xl border border-fd-border bg-fd-muted/50 p-4 text-sm text-fd-muted-foreground">

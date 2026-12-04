@@ -7,6 +7,9 @@ node_modules
 .wrangler
 /.svelte-kit
 /build
+/dist
+/managed/generated-entry.js
+/managed/generated-operations.js
 
 # OS
 .DS_Store
